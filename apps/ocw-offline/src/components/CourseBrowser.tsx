@@ -15,7 +15,7 @@ export function CourseBrowser() {
       const result = await invoke<CourseInfo[]>('fetch_courses');
       setCourses(result);
     } catch (err) {
-      setError(err as string);
+      setError(String(err));
     } finally {
       setLoading(false);
     }
@@ -26,7 +26,7 @@ export function CourseBrowser() {
       const result = await invoke<string>('download_course', { courseUrl });
       alert(result);
     } catch (err) {
-      alert(`Error: ${err}`);
+      alert(`Error: ${String(err)}`);
     }
   };
 
