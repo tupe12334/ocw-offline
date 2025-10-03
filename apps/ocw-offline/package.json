@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "tauri": "tauri"
   },
+  "packageManager": "pnpm@10.12.1",
   "dependencies": {
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
