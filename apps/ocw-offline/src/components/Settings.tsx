@@ -15,7 +15,7 @@ export function Settings() {
       setStoragePath(path);
     } catch (err) {
       console.error('Failed to load settings:', err);
-      setStoragePath('Error loading storage path');
+      setStoragePath(`Error: ${String(err)}`);
     }
   };
 
@@ -24,7 +24,7 @@ export function Settings() {
       const result = await invoke<string>('init_app');
       setInitMessage(result);
     } catch (err) {
-      setInitMessage(`Error: ${err}`);
+      setInitMessage(`Error: ${String(err)}`);
     }
   };
 

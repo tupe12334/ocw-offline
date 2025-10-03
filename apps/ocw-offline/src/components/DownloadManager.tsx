@@ -16,7 +16,7 @@ export function DownloadManager() {
       const result = await invoke<Course[]>('get_all_courses');
       setDownloads(result);
     } catch (err) {
-      console.error('Failed to load downloads:', err);
+      console.error('Failed to load downloads:', String(err));
     } finally {
       setLoading(false);
     }
