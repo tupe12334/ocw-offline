@@ -55,11 +55,28 @@ async fn download_course(
     state: State<'_, AppState>,
     course_url: String,
 ) -> Result<String, String> {
-    let content = scraper::fetch_course_content(&course_url)
-        .await
-        .map_err(|e| e.to_string())?;
+    let storage_path = state.storage_path.lock().await.clone();
+    let courses_dir = storage_path.join("courses");
+    std::fs::create_dir_all(&courses_dir).map_err(|e| e.to_string())?;
 
-    Ok(format!("Found {} content items", content.len()))
+    // Get course slug from URL
+    let slug = course_url
+        .trim_end_matches('/')
+        .split('/')
+        .last()
+        .unwrap_or("unknown");
+
+    // Use the helper function to get download URL
+    let download_url = scraper::get_course_download_url(&course_url);
+
+    // Download the ZIP file
+    let destination = courses_dir.join(format!("{}.zip", slug));
+
+    downloader::download_file(&download_url, &destination, None::<fn(downloader::DownloadProgress)>)
+        .await
+        .map_err(|e| format!("Download failed: {}", e))?;
+
+    Ok(format!("Course downloaded to: {}", destination.display()))
 }
 
 #[tauri::command]
