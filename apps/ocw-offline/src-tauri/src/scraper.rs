@@ -72,17 +72,32 @@ async fn fetch_via_api(client: &reqwest::Client) -> Result<Vec<CourseInfo>> {
     });
 
     loop {
+        let mut current_payload = payload.clone();
+        if let Some(obj) = current_payload.as_object_mut() {
+            obj.insert("offset".to_string(), serde_json::Value::Number(offset.into()));
+        }
+
+        eprintln!("Fetching courses with offset: {}", offset);
+
         let response = client
             .post("https://open.mit.edu/api/v0/search/")
-            .json(&payload)
+            .json(&current_payload)
             .send()
             .await?;
 
+        eprintln!("API response status: {}", response.status());
+
         if !response.status().is_success() {
-            anyhow::bail!("API returned status: {}", response.status());
+            let error_body = response.text().await.unwrap_or_else(|_| "Could not read error body".to_string());
+            eprintln!("API error body: {}", error_body);
+            anyhow::bail!("API returned status with error: {}", error_body);
         }
 
-        let api_response: ApiResponse = response.json().await?;
+        let response_text = response.text().await?;
+        eprintln!("Got response, parsing JSON...");
+
+        let api_response: ApiResponse = serde_json::from_str(&response_text)
+            .map_err(|e| anyhow::anyhow!("JSON parse error: {}. Response was: {}", e, &response_text[..500.min(response_text.len())]))?;
 
         for api_course in api_response.results {
             all_courses.push(CourseInfo {
