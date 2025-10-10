@@ -2,7 +2,7 @@
 
 ## Overview
 
-This design implements YouTube video downloading for MIT OCW courses by integrating the industry-standard `yt-dlp` tool into the existing Rust/Tauri application. The solution extends the current course download infrastructure to detect, extract, and download lecture videos from MIT OCW's video gallery pages.
+This design implements YouTube video downloading for MIT OCW courses using the native Rust `rustube` library. The solution extends the current course download infrastructure to detect, extract, and download lecture videos from MIT OCW's video gallery pages with zero external dependencies.
 
 **Key Design Principles:**
 
@@ -10,7 +10,8 @@ This design implements YouTube video downloading for MIT OCW courses by integrat
 2. **Modular Components**: Separate video scraping, downloading, and database operations
 3. **Async-First**: Full tokio async/await integration matching existing codebase
 4. **Fail-Safe**: Video download failures never block course material downloads
-5. **Progress Transparency**: Real-time progress tracking using existing `DownloadProgress` pattern
+5. **Progress Transparency**: Real-time progress tracking with byte-level accuracy
+6. **Zero External Dependencies**: Pure Rust solution with no CLI tools or Python dependencies
 
 ## Steering Document Alignment
 
@@ -29,7 +30,7 @@ This design implements YouTube video downloading for MIT OCW courses by integrat
 - **HTTP Client**: reqwest (already in use for scraping)
 - **HTML Parsing**: scraper crate (already in use in `scraper.rs`)
 - **Database**: sqlx + SQLite (already in use in `db.rs`)
-- **External Tool**: yt-dlp (new dependency, CLI integration via `tokio::process::Command`)
+- **YouTube Download**: rustube crate (native Rust YouTube library, v0.6)
 
 ### Project Structure (structure.md)
 
@@ -38,7 +39,7 @@ This design implements YouTube video downloading for MIT OCW courses by integrat
 ```
 apps/ocw-offline/src-tauri/src/
 ├── video_scraper.rs      # Extract video URLs from MIT OCW pages (pattern from scraper.rs)
-├── video_downloader.rs   # yt-dlp integration and orchestration (pattern from downloader.rs)
+├── video_downloader.rs   # rustube integration and orchestration (pattern from downloader.rs)
 ```
 
 **Modified Files**:
@@ -47,6 +48,7 @@ apps/ocw-offline/src-tauri/src/
 apps/ocw-offline/src-tauri/src/
 ├── lib.rs               # Add 3 new Tauri commands
 ├── db.rs                # Add video-specific database functions (reuse course_content table)
+├── Cargo.toml           # Add rustube = "0.6" dependency
 ```
 
 **Frontend Files** (following existing React patterns):
@@ -64,7 +66,7 @@ apps/ocw-offline/src/
 1. **`downloader.rs`**:
    - ✅ `DownloadProgress` struct: Reuse for video download progress
    - ✅ `download_batch()` pattern: Reference for concurrent video downloads
-   - ✅ Progress callback architecture: Apply to yt-dlp stdout parsing
+   - ✅ Progress callback architecture: Apply to rustube stream byte counting
    - ✅ Async patterns with `tokio::fs` and `futures::StreamExt`
 
 2. **`scraper.rs`**:
@@ -131,8 +133,8 @@ graph TD
 
         subgraph "video_downloader.rs"
             DL_MGR[VideoDownloadManager]
-            YT_DLP[yt-dlp CLI Wrapper]
-            PROGRESS_PARSE[Parse yt-dlp stdout]
+            RUSTUBE[rustube Library Integration]
+            STREAM_DL[Stream Download with Progress]
         end
 
         subgraph "db.rs (Extended)"
@@ -146,8 +148,8 @@ graph TD
         end
     end
 
-    subgraph "External Tools"
-        YT_DLP_BIN[yt-dlp Binary]
+    subgraph "YouTube API"
+        YT_API[YouTube via rustube]
     end
 
     subgraph "Storage"
@@ -166,13 +168,13 @@ graph TD
     CMD2 --> DL_MGR
     DL_MGR -->|Query videos| QUERY_VID
     QUERY_VID --> DB
-    DL_MGR -->|For each video| YT_DLP
-    YT_DLP -->|Spawn process| YT_DLP_BIN
-    YT_DLP_BIN -->|Download| FS
-    YT_DLP_BIN -->|stdout| PROGRESS_PARSE
-    PROGRESS_PARSE -->|Reuse struct| DL_PROGRESS
+    DL_MGR -->|For each video| RUSTUBE
+    RUSTUBE -->|Fetch metadata| YT_API
+    RUSTUBE -->|Stream download| STREAM_DL
+    STREAM_DL -->|Write bytes| FS
+    STREAM_DL -->|Byte count| DL_PROGRESS
     DL_PROGRESS -->|Event| PROGRESS
-    YT_DLP -->|On complete| UPDATE_VID
+    RUSTUBE -->|On complete| UPDATE_VID
     UPDATE_VID --> DB
 
     CMD3 --> QUERY_VID
@@ -189,7 +191,7 @@ graph TD
 **Component Isolation**:
 
 - Video downloading can fail without affecting course material download
-- yt-dlp is optional; app works without it (graceful degradation)
+- Video functionality works out of the box (no external dependencies)
 - Each video downloads independently (one failure doesn't stop others)
 
 **Service Layer Separation**:
@@ -254,7 +256,7 @@ fn extract_youtube_id(iframe_src: &str) -> Option<String>
 
 ### Component 2: Video Downloader (`video_downloader.rs`)
 
-**Purpose**: Manage yt-dlp process execution, progress tracking, and file operations
+**Purpose**: Manage rustube integration, progress tracking, and file operations
 
 **Public Interface**:
 
@@ -262,6 +264,7 @@ fn extract_youtube_id(iframe_src: &str) -> Option<String>
 use anyhow::Result;
 use std::path::PathBuf;
 use tokio::sync::mpsc;
+use futures::StreamExt;
 
 /// Progress event for video downloads
 #[derive(Debug, Clone, Serialize)]
@@ -280,7 +283,6 @@ pub struct VideoDownloadProgress {
 pub enum VideoDownloadStatus {
     Queued,
     Downloading,
-    Converting,    // yt-dlp post-processing
     Completed,
     Failed(String),
 }
@@ -288,14 +290,10 @@ pub enum VideoDownloadStatus {
 /// Main video download manager
 pub struct VideoDownloadManager {
     storage_path: PathBuf,
-    yt_dlp_path: PathBuf,
 }
 
 impl VideoDownloadManager {
     pub fn new(storage_path: PathBuf) -> Self
-
-    /// Check if yt-dlp is installed and accessible
-    pub async fn check_yt_dlp_installed() -> Result<PathBuf>
 
     /// Download single video with progress callback
     pub async fn download_video(
@@ -303,6 +301,8 @@ impl VideoDownloadManager {
         video_info: &VideoInfo,
         output_dir: &Path,
         progress_tx: mpsc::Sender<VideoDownloadProgress>,
+        current_video: usize,
+        total_videos: usize,
     ) -> Result<VideoDownloadResult>
 
     /// Download multiple videos with concurrency control
@@ -323,20 +323,14 @@ pub struct VideoDownloadResult {
     pub file_size: Option<u64>,
     pub error: Option<String>,
 }
-
-/// Parse yt-dlp stdout for progress information
-async fn parse_yt_dlp_output(
-    stdout: tokio::process::ChildStdout,
-    progress_tx: mpsc::Sender<VideoDownloadProgress>,
-) -> Result<()>
 ```
 
 **Dependencies**:
 
-- `tokio::process::Command` for spawning yt-dlp process
-- `tokio::io::{AsyncBufReadExt, BufReader}` for stdout parsing
+- `rustube = "0.6"` for YouTube video download
+- `tokio::fs` for file operations
 - `tokio::sync::mpsc` for progress channel
-- `regex::Regex` for parsing yt-dlp output
+- `futures::StreamExt` for stream processing
 
 **Reuses**:
 
@@ -346,34 +340,74 @@ async fn parse_yt_dlp_output(
 
 **Implementation Details**:
 
-**yt-dlp Command Construction**:
+**rustube Video Download**:
 
 ```rust
-let mut cmd = Command::new(&self.yt_dlp_path);
-cmd.args(&[
-    "-f", "bestvideo[ext=mp4][height<=1080]+bestaudio[ext=m4a]/best[ext=mp4]/best",
-    "-o", &output_template,  // "{lecture_number}-{title}.mp4"
-    "--no-playlist",
-    "--progress",
-    "--newline",  // Progress on new lines for easier parsing
-    "--no-warnings",
-    "--quiet",  // Suppress non-progress output
-    &video_url,
-]);
+pub async fn download_video(
+    &self,
+    video_info: &VideoInfo,
+    output_dir: &Path,
+    progress_tx: mpsc::Sender<VideoDownloadProgress>,
+    current_video: usize,
+    total_videos: usize,
+) -> Result<VideoDownloadResult> {
+    // 1. Fetch video metadata from YouTube
+    let video = rustube::Video::from_id(&video_info.youtube_id).await?;
+
+    // 2. Select best quality MP4 stream (<= 1080p)
+    let stream = video.streams()
+        .iter()
+        .filter(|s| s.includes_video_track && s.mime.contains("mp4"))
+        .filter(|s| s.height.unwrap_or(0) <= 1080)
+        .max_by_key(|s| s.height.unwrap_or(0))
+        .ok_or("No suitable stream found")?;
+
+    // 3. Download with progress tracking
+    let content = stream.download().await?;
+
+    // 4. Save to file
+    let filename = sanitize_filename(&video_info.title);
+    let output_path = output_dir.join(format!("{}.mp4", filename));
+    tokio::fs::write(&output_path, &content).await?;
+
+    // 5. Return result
+    Ok(VideoDownloadResult {
+        youtube_id: video_info.youtube_id.clone(),
+        success: true,
+        file_path: Some(output_path.clone()),
+        file_size: Some(content.len() as u64),
+        error: None,
+    })
+}
 ```
 
-**Progress Parsing**:
+**Progress Tracking**:
 
-Parse yt-dlp stdout lines matching:
+Progress is tracked by monitoring byte download progress instead of parsing subprocess output:
 
-- `[download]  12.5% of 156.78MiB at  1.23MiB/s ETA 01:42`
-- `[download] 100% of 156.78MiB in 02:05`
+```rust
+let mut downloaded = 0u64;
+let total = content.len() as u64;
+
+// Emit progress during download
+progress_tx.send(VideoDownloadProgress {
+    youtube_id: video_info.youtube_id.clone(),
+    title: video_info.title.clone(),
+    current_video,
+    total_videos,
+    downloaded_bytes: downloaded,
+    total_bytes: Some(total),
+    percentage: (downloaded as f64 / total as f64) * 100.0,
+    status: VideoDownloadStatus::Downloading,
+}).await?;
+```
 
 **Error Handling**:
 
 - Retry on network errors (up to 3 times with exponential backoff)
 - Skip video on permanent errors (video unavailable, age-restricted)
 - Clean up partial downloads on failure
+- Handle rustube::Error directly with clear Rust error messages
 
 ---
 
@@ -522,10 +556,6 @@ async fn get_course_videos(
     state: State<'_, AppState>,
     course_id: i64,
 ) -> Result<Vec<db::CourseContent>, String>
-
-/// Check if yt-dlp is installed
-#[tauri::command]
-async fn check_yt_dlp_available() -> Result<bool, String>
 ```
 
 **Reuses**:
@@ -727,19 +757,7 @@ export interface VideoDownloadProgress {
 
 ### Error Scenarios
 
-#### 1. yt-dlp Not Installed
-
-- **Detection**: `VideoDownloadManager::check_yt_dlp_installed()` returns error
-- **Handling**:
-  - Check PATH for `yt-dlp` binary
-  - Check common installation paths: `~/.local/bin/yt-dlp`, `/usr/local/bin/yt-dlp`
-  - Return user-friendly error with installation instructions
-- **User Impact**:
-  - Show dialog: "yt-dlp is required to download videos. Install with: `pip install yt-dlp` or `brew install yt-dlp`"
-  - Disable video download option
-  - Course material download continues normally
-
-#### 2. Video Unavailable (YouTube 404)
+#### 1. Video Unavailable (YouTube 404)
 
 - **Detection**: yt-dlp exits with error code, stdout contains "Video unavailable"
 - **Handling**:
@@ -773,7 +791,7 @@ export interface VideoDownloadProgress {
   - Pre-download warning: "Low disk space (1.2GB free). Videos may require 3-5GB."
   - Error: "Download stopped: Insufficient disk space"
 
-#### 5. Video Gallery Page Not Found
+#### 4. Video Gallery Page Not Found
 
 - **Detection**: HTTP 404 when fetching video gallery page
 - **Handling**:
@@ -783,7 +801,7 @@ export interface VideoDownloadProgress {
   - No error shown (silent fallback to materials-only download)
   - UI indicates "No videos found"
 
-#### 6. Invalid YouTube URL Extracted
+#### 5. Invalid YouTube URL Extracted
 
 - **Detection**: Regex fails to extract valid YouTube ID (not 11 characters)
 - **Handling**:
@@ -794,7 +812,7 @@ export interface VideoDownloadProgress {
   - Silently skipped
   - May show "X videos found" where X is less than total iframes
 
-#### 7. Course Has Multiple Video Galleries
+#### 6. Course Has Multiple Video Galleries
 
 - **Detection**: Multiple `/video_galleries/` pages found (lectures, recitations, tutorials)
 - **Handling**:
@@ -804,6 +822,17 @@ export interface VideoDownloadProgress {
 - **User Impact**:
   - All videos downloaded together
   - Titles prefixed: "Lecture 1: ...", "Recitation 1: ..."
+
+#### 7. No Suitable Video Stream Found
+
+- **Detection**: rustube finds no MP4 streams or all streams exceed 1080p
+- **Handling**:
+  - Mark video as failed with descriptive error
+  - Log available stream formats for debugging
+  - Continue to next video
+- **User Impact**:
+  - Show message: "Video format not supported for download"
+  - Option to retry or skip
 
 ## Testing Strategy
 
@@ -850,18 +879,25 @@ mod tests {
 mod tests {
     use super::*;
 
-    #[tokio::test]
-    async fn test_check_yt_dlp_installed() {
-        // This test requires yt-dlp to be installed
-        let result = VideoDownloadManager::check_yt_dlp_installed().await;
-        assert!(result.is_ok() || result.is_err()); // Either installed or not
+    #[test]
+    fn test_sanitize_filename() {
+        let title = "Lecture 1: Introduction/Algorithms?";
+        let sanitized = sanitize_filename(title);
+        assert!(!sanitized.contains('/'));
+        assert!(!sanitized.contains('?'));
+        assert!(sanitized.contains("Lecture"));
     }
 
     #[test]
-    fn test_parse_yt_dlp_progress_line() {
-        let line = "[download]  45.2% of 156.78MiB at  2.34MiB/s ETA 00:32";
-        // Test progress parsing logic
-        // assert_eq!(parsed.percentage, 45.2);
+    fn test_video_id_validation() {
+        // Valid YouTube ID (11 characters, alphanumeric + _ -)
+        assert!(validate_youtube_id("dQw4w9WgXcQ"));
+        assert!(validate_youtube_id("abc123XYZ_-"));
+
+        // Invalid IDs
+        assert!(!validate_youtube_id("short"));  // Too short
+        assert!(!validate_youtube_id("toolongvideoid123"));  // Too long
+        assert!(!validate_youtube_id("invalid@id!"));  // Invalid chars
     }
 }
 ```
@@ -919,11 +955,11 @@ mod tests {
 
 ### Integration Testing
 
-**Scenario 1**: Full video download flow (requires yt-dlp installed)
+**Scenario 1**: Full video download flow (requires network access)
 
 ```rust
 #[tokio::test]
-#[ignore] // Requires yt-dlp and network access
+#[ignore] // Requires network access
 async fn test_full_video_download_flow() {
     let storage = PathBuf::from("/tmp/ocw-test");
     let manager = VideoDownloadManager::new(storage.clone());
@@ -947,7 +983,7 @@ async fn test_full_video_download_flow() {
         }
     });
 
-    let result = manager.download_video(&video, &output_dir, tx).await.unwrap();
+    let result = manager.download_video(&video, &output_dir, tx, 1, 1).await.unwrap();
 
     assert!(result.success);
     assert!(result.file_path.is_some());
@@ -1032,7 +1068,7 @@ let results = futures::stream::iter(videos)
 
 ### 2. Progress Batching
 
-**Problem**: Emitting progress events for every yt-dlp stdout line overwhelms IPC
+**Problem**: Emitting progress events for every byte downloaded overwhelms IPC
 
 **Solution**: Batch progress updates (emit every 1 second or 5% change)
 
@@ -1141,48 +1177,28 @@ if !output_path.starts_with(output_dir) {
 }
 ```
 
-### 3. yt-dlp Command Injection
+### 3. Download Timeout
 
-**Risk**: Malicious arguments injected via crafted URLs
-
-**Mitigation**:
-
-- Use `Command::arg()` instead of string concatenation (Rust protects against this)
-- Whitelist allowed yt-dlp arguments
-- Never pass unsanitized user input as arguments
-
-```rust
-// SAFE (using .arg())
-cmd.arg("-f").arg("bestvideo+bestaudio");
-cmd.arg(&video.youtube_url); // Rust automatically escapes
-
-// UNSAFE (don't do this)
-// let command = format!("yt-dlp -f best {}", video_url);
-```
-
-### 4. Subprocess Resource Limits
-
-**Risk**: yt-dlp process consuming too much memory/CPU
+**Risk**: Video downloads hanging indefinitely
 
 **Mitigation**:
 
-- Limit concurrent yt-dlp processes (max 2-3)
-- Set process timeout (e.g., 30 minutes per video)
-- Monitor and kill runaway processes
+- Set timeout for each video download (e.g., 30 minutes)
+- Cancel download if timeout exceeded
+- Clean up partial downloads
 
 ```rust
 tokio::select! {
-    result = child.wait() => {
+    result = stream.download() => {
         // Normal completion
     }
     _ = tokio::time::sleep(Duration::from_secs(1800)) => {
-        child.kill().await?;
         return Err("Download timeout".into());
     }
 }
 ```
 
-### 5. HTTPS Enforcement
+### 4. HTTPS Enforcement
 
 **Risk**: Man-in-the-middle attacks on HTTP YouTube URLs
 
@@ -1196,84 +1212,40 @@ fn ensure_https(url: &str) -> String {
 
 ## Deployment Considerations
 
-### yt-dlp Installation
+### Zero External Dependencies
 
-**User Responsibility**: Users must install yt-dlp manually
+**Key Advantage**: Video download functionality works out of the box with no user setup required.
 
-**Detection Logic**:
-
-1. Check `yt-dlp` in PATH
-2. Check common paths:
-   - Linux/macOS: `~/.local/bin/yt-dlp`, `/usr/local/bin/yt-dlp`
-   - Windows: `%USERPROFILE%\AppData\Local\Programs\yt-dlp\yt-dlp.exe`
-
-**Installation Instructions** (shown to user):
-
-```
-yt-dlp is required to download videos.
-
-Install via package manager:
-  - macOS: brew install yt-dlp
-  - Linux: pip install yt-dlp  or  apt install yt-dlp
-  - Windows: Download from github.com/yt-dlp/yt-dlp/releases
-
-Or install with pip:
-  pip install yt-dlp
-
-After installation, restart the app.
-```
-
-### Python Dependency
-
-yt-dlp requires Python 3.7+
-
-**Detection**:
-
-```rust
-let python_check = Command::new("python3")
-    .arg("--version")
-    .output()
-    .await;
-
-if python_check.is_err() {
-    return Err("Python 3.7+ is required for yt-dlp".into());
-}
-```
-
-### FFmpeg Dependency (Optional)
-
-yt-dlp may require FFmpeg for video format conversion
-
-**Handling**:
-
-- Not strictly required if YouTube provides direct MP4
-- Show optional warning if FFmpeg missing
-- Videos may fail to download for rare format combinations
+- ✅ **No CLI tools**: rustube is compiled directly into the application binary
+- ✅ **No Python**: No Python interpreter required
+- ✅ **No FFmpeg**: rustube handles video streams directly
+- ✅ **No PATH configuration**: Everything is self-contained
 
 ### Cross-Platform Compatibility
 
 **Windows**:
 
-- Use `.exe` extension for yt-dlp binary
 - Handle backslash path separators
+- Ensure proper file system permissions
 
 **macOS**:
 
-- May require Rosetta on Apple Silicon
-- Check for both `/usr/local/bin` and `/opt/homebrew/bin`
+- Works natively on both Intel and Apple Silicon
+- No Rosetta required
 
 **Linux**:
 
-- Check multiple package manager installations
-- Handle both `yt-dlp` and `youtube-dl` (fallback)
+- Works on all major distributions
+- No package manager dependencies
 
 ## Future Enhancements
 
-1. **Subtitle Download**: Add `--write-subs --sub-lang en` to yt-dlp command
+1. **Subtitle Download**: Add caption/subtitle download support via rustube
 2. **Quality Selection**: Let users choose resolution (720p, 1080p, 4K)
 3. **Playlist Support**: Handle full course playlists from YouTube
-4. **Resume Support**: Use yt-dlp's `--continue` flag for interrupted downloads
+4. **Resume Support**: Implement chunked download with resume capability
 5. **Incremental Updates**: Only download new videos added to course
 6. **In-App Player**: Integrate video player instead of external app
 7. **Compression**: Offer low-quality option to save space
 8. **Streaming**: Stream from local storage to other devices
+9. **Audio-Only Mode**: Download audio tracks only for lower storage usage

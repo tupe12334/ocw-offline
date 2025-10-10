@@ -116,29 +116,31 @@ Instructions:
 
 **Files**:
 - `apps/ocw-offline/src-tauri/src/video_downloader.rs` (new file)
+- `apps/ocw-offline/src-tauri/Cargo.toml` (add rustube dependency)
 
 **Description**:
-Create a Rust module to manage yt-dlp process execution, download orchestration, and progress tracking for YouTube video downloads.
+Create a Rust module to manage rustube library integration, download orchestration, and progress tracking for YouTube video downloads using native Rust APIs.
 
 **Changes**:
-1. Create new file `video_downloader.rs`
-2. Define `VideoDownloadProgress` struct for progress events
-3. Define `VideoDownloadStatus` enum (Queued, Downloading, Converting, Completed, Failed)
-4. Implement `VideoDownloadManager` struct with storage path configuration
-5. Implement `check_yt_dlp_installed()` to verify yt-dlp availability
-6. Implement `download_video()` to download single video with progress
+1. Add `rustube = "0.6"` dependency to Cargo.toml
+2. Create new file `video_downloader.rs`
+3. Define `VideoDownloadProgress` struct for progress events
+4. Define `VideoDownloadStatus` enum (Queued, Downloading, Completed, Failed)
+5. Implement `VideoDownloadManager` struct with storage path configuration
+6. Implement `download_video()` to download single video with rustube API
 7. Implement `download_videos_batch()` for concurrent downloads
-8. Implement `parse_yt_dlp_output()` to extract progress from stdout
+8. Implement filename sanitization helper function
 
 **Acceptance Criteria**:
-- [ ] `VideoDownloadManager` initializes with storage path
-- [ ] `check_yt_dlp_installed()` searches PATH and common install locations
-- [ ] `download_video()` spawns yt-dlp process with correct arguments
-- [ ] yt-dlp command includes format: `bestvideo[ext=mp4][height<=1080]+bestaudio[ext=m4a]/best[ext=mp4]/best`
-- [ ] Progress parsing extracts percentage, speed, ETA from stdout
+- [ ] `rustube = "0.6"` added to Cargo.toml dependencies
+- [ ] `VideoDownloadManager` initializes with storage path only (no external paths)
+- [ ] `download_video()` uses rustube API to fetch video and select stream
+- [ ] Stream selection filters for MP4 format with height <= 1080p
+- [ ] Progress tracked via byte counting during download
 - [ ] `download_videos_batch()` limits concurrent downloads (max 2-3)
 - [ ] Failed downloads retry up to 3 times with exponential backoff
 - [ ] Video files saved with sanitized filenames
+- [ ] No external dependencies or subprocess management
 
 **Priority**: P0 (Critical)
 
@@ -150,20 +152,27 @@ Create a Rust module to manage yt-dlp process execution, download orchestration,
 ```
 Implement the task for spec course-video-download. First read the spec workflow guide, then implement the task:
 
-Role: You are a Rust systems engineer specializing in process management and async I/O.
+Role: You are a Rust async engineer specializing in native library integration and network programming.
 
-Task: Create video_downloader.rs module to manage yt-dlp execution and video downloads following requirements REQ-3, REQ-4, and REQ-7.
+Task: Create video_downloader.rs module to manage rustube library integration and video downloads following requirements REQ-3, REQ-4, and REQ-7.
 
 Context:
 - Read `design.md` sections "Component 2: Video Downloader" and "Data Models"
+- Read `RUSTUBE_MIGRATION.md` for rustube architecture details
 - Reference existing download patterns from `apps/ocw-offline/src-tauri/src/downloader.rs`
-- yt-dlp is a command-line tool (Python-based) that must be installed separately
-- yt-dlp outputs progress to stdout in format: `[download]  45.2% of 156.78MiB at  2.34MiB/s ETA 00:32`
+- rustube is a native Rust library (no external dependencies)
+- Uses rustube::Video API for YouTube video metadata and streaming
 
 Changes Required:
-1. Create `apps/ocw-offline/src-tauri/src/video_downloader.rs`
+1. Add dependency to `apps/ocw-offline/src-tauri/Cargo.toml`:
+   ```toml
+   [dependencies]
+   rustube = "0.6"
+   ```
 
-2. Add progress structs:
+2. Create `apps/ocw-offline/src-tauri/src/video_downloader.rs`
+
+3. Add progress structs:
    ```rust
    use serde::Serialize;
    use tokio::sync::mpsc;
@@ -184,68 +193,81 @@ Changes Required:
    pub enum VideoDownloadStatus {
        Queued,
        Downloading,
-       Converting,
        Completed,
        Failed(String),
    }
    ```
 
-3. Implement VideoDownloadManager (see design.md for full implementation):
+4. Implement VideoDownloadManager (see design.md for full implementation):
    - `pub fn new(storage_path: PathBuf) -> Self`
-   - `pub async fn check_yt_dlp_installed() -> Result<PathBuf>`
    - `pub async fn download_video(...) -> Result<VideoDownloadResult>`
    - `pub async fn download_videos_batch(...) -> Result<Vec<VideoDownloadResult>>`
+   - `fn sanitize_filename(title: &str) -> String`
 
-4. yt-dlp command construction:
+5. rustube video download implementation:
    ```rust
-   let mut cmd = Command::new(&yt_dlp_path);
-   cmd.args(&[
-       "-f", "bestvideo[ext=mp4][height<=1080]+bestaudio[ext=m4a]/best[ext=mp4]/best",
-       "-o", &output_template,
-       "--no-playlist",
-       "--progress",
-       "--newline",
-       "--no-warnings",
-       &video_url,
-   ]);
-   ```
+   pub async fn download_video(...) -> Result<VideoDownloadResult> {
+       // 1. Fetch video from YouTube
+       let video = rustube::Video::from_id(&video_info.youtube_id).await?;
 
-5. Parse stdout for progress using regex: `\[download\]\s+(\d+\.\d+)%.*?(\d+\.\d+)([KMG]iB)`
+       // 2. Select best quality MP4 stream (<= 1080p)
+       let stream = video.streams()
+           .iter()
+           .filter(|s| s.includes_video_track && s.mime.contains("mp4"))
+           .filter(|s| s.height.unwrap_or(0) <= 1080)
+           .max_by_key(|s| s.height.unwrap_or(0))
+           .ok_or("No suitable stream found")?;
+
+       // 3. Download content
+       let content = stream.download().await?;
+
+       // 4. Save to file
+       let filename = sanitize_filename(&video_info.title);
+       let output_path = output_dir.join(format!("{}.mp4", filename));
+       tokio::fs::write(&output_path, &content).await?;
+
+       Ok(VideoDownloadResult { ... })
+   }
+   ```
 
 6. Use `futures::stream::buffer_unordered(max_concurrent)` for batch downloads
 
 Restrictions:
 - Do NOT modify existing downloader.rs
-- Must use `tokio::process::Command` for subprocess execution
-- Must use `tokio::io::{AsyncBufReadExt, BufReader}` for stdout reading
+- Must use rustube::Video API (no subprocess management)
+- Use `tokio::fs` for file operations
 - Use `tokio::sync::mpsc` channel for progress updates
 - Implement retry logic with exponential backoff (1s, 2s, 4s)
 - Sanitize filenames to remove special characters
+- NO external CLI tools or Python dependencies
 
 _Leverage:
 - Progress callback pattern from `downloader.rs::DownloadProgress`
 - Concurrent execution pattern from `downloader.rs::download_batch()`
-- `tokio::spawn` for background tasks
 - `futures::stream` utilities
+- rustube crate documentation
 
-_Requirements: REQ-3 (yt-dlp Integration), REQ-4 (Progress Tracking), REQ-7 (Resume/Error Handling)
+_Requirements: REQ-3 (YouTube Integration via rustube), REQ-4 (Progress Tracking), REQ-7 (Resume/Error Handling)
 
 Success Criteria:
 - Module compiles without errors
-- yt-dlp detection works across platforms (Windows, macOS, Linux)
-- Downloads videos successfully with valid yt-dlp installation
+- rustube dependency added to Cargo.toml
+- Downloads videos successfully using rustube API
+- Stream selection works correctly (MP4, <= 1080p)
 - Progress updates emitted via channel
 - Concurrent downloads work with buffer_unordered
 - Retry logic handles network errors
 - Filenames are safe for all filesystems
+- Zero external dependencies
 
 Instructions:
 1. Edit `.spec-workflow/specs/course-video-download/tasks.md`
 2. Change this task status from `[ ]` to `[-]`
-3. Create the new file with all required code
-4. Test with `cargo check` in src-tauri directory
-5. (Optional) Test with actual yt-dlp if installed
-6. Change task status from `[-]` to `[x]`
+3. Add rustube dependency to Cargo.toml
+4. Create the new file with all required code
+5. Test with `cargo check` in src-tauri directory
+6. (Optional) Test with real YouTube videos if available
+7. Change task status from `[-]` to `[x]`
 ```
 
 ---
@@ -393,17 +415,16 @@ Add new Tauri commands to expose video functionality to the frontend. Integrate 
 2. Implement `detect_course_videos` command (scrape + save to DB)
 3. Implement `download_course_videos` command (orchestrate download)
 4. Implement `get_course_videos` command (query video status)
-5. Implement `check_yt_dlp_available` command (verify yt-dlp installation)
-6. Register all 4 new commands in `invoke_handler!` macro
+5. Register all 3 new commands in `invoke_handler!` macro
 
 **Acceptance Criteria**:
 - [ ] Module declarations added: `mod video_scraper;` and `mod video_downloader;`
 - [ ] `detect_course_videos` calls scraper and inserts to database
-- [ ] `download_course_videos` downloads all videos for a course
+- [ ] `download_course_videos` downloads all videos for a course using rustube
 - [ ] `get_course_videos` returns video status from database
-- [ ] `check_yt_dlp_available` returns boolean (true if installed)
-- [ ] All 4 commands registered in `invoke_handler!` macro
+- [ ] All 3 commands registered in `invoke_handler!` macro
 - [ ] Error handling follows existing pattern: `Result<T, String>` with `.map_err(|e| e.to_string())`
+- [ ] No yt-dlp installation check needed (rustube is bundled)
 
 **Priority**: P0 (Critical)
 
@@ -417,13 +438,15 @@ Implement the task for spec course-video-download. First read the spec workflow 
 
 Role: You are a Tauri backend engineer expert in IPC and async Rust.
 
-Task: Add 4 new Tauri commands to lib.rs to expose video functionality following requirement REQ-6 and NFR-2.
+Task: Add 3 new Tauri commands to lib.rs to expose video functionality following requirement REQ-6 and NFR-2.
 
 Context:
 - Read `design.md` section "Component 4: Tauri Commands"
+- Read `RUSTUBE_MIGRATION.md` for rustube changes
 - Existing commands at `lib.rs:15-87`
 - `invoke_handler!` macro at `lib.rs:265-276`
 - Must import and use `video_scraper` and `video_downloader` modules
+- NO yt-dlp installation check needed (rustube is bundled)
 
 Changes Required:
 1. Add module declarations after line 3:
@@ -432,7 +455,7 @@ Changes Required:
    mod video_downloader;
    ```
 
-2. Implement 4 new commands (full implementations in design.md):
+2. Implement 3 new commands (full implementations in design.md):
 
    a) `detect_course_videos` - Scrape videos and save to DB:
    ```rust
@@ -449,7 +472,7 @@ Changes Required:
    }
    ```
 
-   b) `download_course_videos` - Download all videos:
+   b) `download_course_videos` - Download all videos using rustube:
    ```rust
    #[tauri::command]
    async fn download_course_videos(
@@ -458,7 +481,7 @@ Changes Required:
        course_slug: String,
    ) -> Result<String, String> {
        // Get videos from DB
-       // Create VideoDownloadManager
+       // Create VideoDownloadManager (no yt-dlp path needed)
        // Download with progress channel
        // Update DB with results
        // Return success message
@@ -474,20 +497,16 @@ Changes Required:
    ) -> Result<Vec<db::CourseContent>, String>
    ```
 
-   d) `check_yt_dlp_available` - Check installation:
-   ```rust
-   #[tauri::command]
-   async fn check_yt_dlp_available() -> Result<bool, String>
-   ```
+3. REMOVE `check_yt_dlp_available` command if it exists (no longer needed)
 
-3. Register commands in `invoke_handler!` at line 265:
+4. Register commands in `invoke_handler!` at line 265:
    ```rust
    .invoke_handler(tauri::generate_handler![
        // ... existing commands ...
        detect_course_videos,
        download_course_videos,
        get_course_videos,
-       check_yt_dlp_available,
+       // NOTE: check_yt_dlp_available removed - no longer needed with rustube
    ])
    ```
 
@@ -507,20 +526,24 @@ _Leverage:
 _Requirements: REQ-6 (User Control), NFR-2 (Code Architecture - Tauri Commands)
 
 Success Criteria:
-- All 4 commands compile without errors
+- All 3 commands compile without errors
 - Commands properly access AppState
+- VideoDownloadManager initialized without yt-dlp path
 - Error messages are user-friendly
 - Commands follow existing code patterns
 - invoke_handler macro includes all new commands
+- check_yt_dlp_available removed if present
 - Cargo build succeeds
+- Zero external dependencies
 
 Instructions:
 1. Edit `.spec-workflow/specs/course-video-download/tasks.md`
 2. Change this task status from `[ ]` to `[-]`
-3. Add module declarations and implement all 4 commands
-4. Register commands in invoke_handler
-5. Test with `cargo build` in src-tauri directory
-6. Change task status from `[-]` to `[x]`
+3. Add module declarations and implement all 3 commands
+4. Remove check_yt_dlp_available command if it exists
+5. Register commands in invoke_handler
+6. Test with `cargo build` in src-tauri directory
+7. Change task status from `[-]` to `[x]`
 ```
 
 ---
