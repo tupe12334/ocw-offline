@@ -398,7 +398,17 @@ pub async fn insert_videos(
     Ok(())
 }
 
-/// Update video download status after successful download
+/// Update video download status (DEPRECATED - use filesystem-based state detection)
+///
+/// This function is deprecated. The application now uses filesystem-based download state detection.
+/// Use `download_state::is_video_downloaded_fs()` to check if a video is downloaded.
+///
+/// This function now only updates the `file_path` and `size_bytes` metadata fields.
+/// It does NOT update the `downloaded` field.
+#[deprecated(
+    since = "0.2.0",
+    note = "Use filesystem-based state detection via download_state module instead. Function only updates file_path and size_bytes metadata."
+)]
 pub async fn update_video_download_status(
     pool: &SqlitePool,
     course_id: i64,
@@ -411,8 +421,7 @@ pub async fn update_video_download_status(
     sqlx::query(
         r#"
         UPDATE course_content
-        SET downloaded = true,
-            file_path = ?,
+        SET file_path = ?,
             size_bytes = ?
         WHERE course_id = ? AND url = ? AND content_type = 'video'
         "#,

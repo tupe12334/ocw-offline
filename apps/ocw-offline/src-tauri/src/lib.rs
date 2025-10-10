@@ -325,26 +325,9 @@ async fn download_course_videos(
         .await
         .map_err(|e| e.to_string())?;
 
-    // Update database with results
-    for result in &results {
-        if result.success {
-            if let (Some(ref path), Some(size)) = (&result.file_path, result.file_size) {
-                db::update_video_download_status(
-                    pool,
-                    course_id,
-                    &result.youtube_id,
-                    path,
-                    size,
-                )
-                .await
-                .map_err(|e| e.to_string())?;
-            }
-        } else if let Some(ref error) = result.error {
-            db::mark_video_failed(pool, course_id, &result.youtube_id, error)
-                .await
-                .ok(); // Don't fail entire operation
-        }
-    }
+    // Videos downloaded - filesystem now reflects download state
+    // No need to update database `downloaded` field (deprecated approach)
+    // Video metadata (file_path, size) could still be updated, but not required for state detection
 
     let success_count = results.iter().filter(|r| r.success).count();
     let failed_count = results.len() - success_count;

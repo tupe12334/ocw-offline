@@ -595,7 +595,7 @@ Instructions:
 
 ## Task 6: Remove Database State Updates from download_course_videos
 
-**Status**: `[ ]`
+**Status**: `[x]`
 
 **Files**:
 - `apps/ocw-offline/src-tauri/src/lib.rs` (modify existing command)
@@ -611,12 +611,12 @@ Remove calls to `update_video_download_status()` from the `download_course_video
 4. Simplify success message (no database updates)
 
 **Acceptance Criteria**:
-- [ ] Database update loop removed from `download_course_videos`
-- [ ] Videos still download correctly
-- [ ] `#[deprecated]` attribute added to `update_video_download_status()`
-- [ ] Function only updates `file_path` and `size_bytes` metadata
-- [ ] Function does NOT update `downloaded` field
-- [ ] Success message simplified
+- [x] Database update loop removed from `download_course_videos`
+- [x] Videos still download correctly
+- [x] `#[deprecated]` attribute added to `update_video_download_status()`
+- [x] Function only updates `file_path` and `size_bytes` metadata
+- [x] Function does NOT update `downloaded` field
+- [x] Success message simplified (no database operations)
 
 **Priority**: P0 (Critical)
 
