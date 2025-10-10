@@ -1,15 +1,15 @@
 import { useState, useEffect } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { CourseInfo, VideoInfo, VideoDownloadProgress, DownloadState } from '../types';
+import { Course, VideoInfo, VideoDownloadProgress, DownloadState } from '../types';
 import { CacheIndicator } from './CacheIndicator';
 import { useCacheStatus } from '../hooks/useCacheStatus';
 import { fetchCourses as fetchCoursesFromSDK } from '../ocwClient';
 
 export function CourseBrowser() {
-  const [courses, setCourses] = useState<CourseInfo[]>([]);
+  const [courses, setCourses] = useState<Course[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [filter, setFilter] = useState({ level: '', department: '', search: '' });
+  const [filter, setFilter] = useState({ level: '', department: '', search: '', showOnlyDownloaded: false });
   const { refetch: refetchMetadata } = useCacheStatus();
 
   // Video download state
@@ -47,7 +47,7 @@ export function CourseBrowser() {
 
   const loadCachedCourses = async () => {
     try {
-      const cachedCourses = await invoke<CourseInfo[]>('load_cached_courses');
+      const cachedCourses = await invoke<Course[]>('load_cached_courses');
       setCourses(cachedCourses);
     } catch (err) {
       console.error('Failed to load cached courses:', err);
@@ -97,6 +97,9 @@ export function CourseBrowser() {
       // Download course materials
       const result = await invoke<string>('download_course', { courseUrl });
       alert(result);
+
+      // Reload courses to update downloaded status
+      await loadCachedCourses();
 
       // If include videos is checked, download videos
       if (includeVideos) {
@@ -208,7 +211,8 @@ export function CourseBrowser() {
     const matchesSearch = !filter.search ||
       course.title.toLowerCase().includes(filter.search.toLowerCase()) ||
       course.course_id.toLowerCase().includes(filter.search.toLowerCase());
-    return matchesLevel && matchesDept && matchesSearch;
+    const matchesDownloaded = !filter.showOnlyDownloaded || course.downloaded;
+    return matchesLevel && matchesDept && matchesSearch && matchesDownloaded;
   });
 
   return (
@@ -238,7 +242,7 @@ export function CourseBrowser() {
         </div>
       )}
 
-      <div style={{ marginBottom: '20px', display: 'flex', gap: '10px' }}>
+      <div style={{ marginBottom: '20px', display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
         <input
           type="text"
           placeholder="Search courses..."
@@ -246,6 +250,7 @@ export function CourseBrowser() {
           onChange={(e) => setFilter({ ...filter, search: e.target.value })}
           style={{
             flex: 1,
+            minWidth: '200px',
             padding: '8px',
             backgroundColor: 'var(--button-bg)',
             color: 'var(--button-text)',
@@ -279,11 +284,23 @@ export function CourseBrowser() {
             border: '1px solid var(--border-color)',
           }}
         />
+        <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', whiteSpace: 'nowrap' }}>
+          <input
+            type="checkbox"
+            checked={filter.showOnlyDownloaded}
+            onChange={(e) => setFilter({ ...filter, showOnlyDownloaded: e.target.checked })}
+          />
+          <span>Show only downloaded</span>
+        </label>
       </div>
 
       <div style={{ display: 'grid', gap: '15px' }}>
         {filteredCourses.length === 0 && !loading && (
-          <p>No courses found. Click "Refresh Courses" to load from MIT OCW.</p>
+          <p>
+            {filter.showOnlyDownloaded
+              ? 'No downloaded courses found. Download some courses to see them here.'
+              : 'No courses found. Click "Refresh Courses" to load from MIT OCW.'}
+          </p>
         )}
 
         {filteredCourses.map((course) => {

@@ -79,6 +79,18 @@ async fn download_course(
         .await
         .map_err(|e| format!("Download failed: {}", e))?;
 
+    // Mark course as downloaded in database
+    let pool_guard = state.db_pool.lock().await;
+    if let Some(pool) = pool_guard.as_ref() {
+        db::mark_course_downloaded(
+            pool,
+            &course_url,
+            &destination.to_string_lossy()
+        )
+        .await
+        .map_err(|e| format!("Failed to update database: {}", e))?;
+    }
+
     Ok(format!("Course downloaded to: {}", destination.display()))
 }
 

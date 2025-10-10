@@ -165,6 +165,39 @@ pub async fn get_all_courses(pool: &SqlitePool) -> Result<Vec<Course>> {
     Ok(courses)
 }
 
+/// Get a course by its URL
+pub async fn get_course_by_url(pool: &SqlitePool, url: &str) -> Result<Option<Course>> {
+    let course = sqlx::query_as::<_, Course>("SELECT * FROM courses WHERE url = ?")
+        .bind(url)
+        .fetch_optional(pool)
+        .await?;
+
+    Ok(course)
+}
+
+/// Mark a course as downloaded
+pub async fn mark_course_downloaded(
+    pool: &SqlitePool,
+    course_url: &str,
+    download_path: &str,
+) -> Result<()> {
+    sqlx::query(
+        r#"
+        UPDATE courses
+        SET downloaded = true,
+            download_path = ?,
+            updated_at = CURRENT_TIMESTAMP
+        WHERE url = ?
+        "#,
+    )
+    .bind(download_path)
+    .bind(course_url)
+    .execute(pool)
+    .await?;
+
+    Ok(())
+}
+
 pub async fn get_course_content(pool: &SqlitePool, course_id: i64) -> Result<Vec<CourseContent>> {
     let content = sqlx::query_as::<_, CourseContent>(
         "SELECT * FROM course_content WHERE course_id = ?"
