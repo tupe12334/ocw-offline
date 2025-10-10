@@ -375,9 +375,20 @@ async fn get_course_videos(
     let pool_guard = state.db_pool.lock().await;
     let pool = pool_guard.as_ref().ok_or("Database not initialized")?;
 
-    let videos = db::get_course_videos(pool, course_id)
+    let mut videos = db::get_course_videos(pool, course_id)
         .await
         .map_err(|e| e.to_string())?;
+
+    // Compute downloaded state from filesystem for each video
+    for video in &mut videos {
+        if let Some(ref file_path) = video.file_path {
+            // Video has a file_path - check if file exists on filesystem
+            video.downloaded = download_state::is_video_downloaded_fs(std::path::Path::new(file_path));
+        } else {
+            // No file_path means video is not downloaded
+            video.downloaded = false;
+        }
+    }
 
     Ok(videos)
 }

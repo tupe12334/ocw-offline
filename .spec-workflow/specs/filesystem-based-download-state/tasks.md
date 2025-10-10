@@ -372,7 +372,7 @@ Instructions:
 
 ## Task 4: Modify get_course_videos to Compute Download State
 
-**Status**: `[ ]`
+**Status**: `[x]`
 
 **Files**:
 - `apps/ocw-offline/src-tauri/src/lib.rs` (modify existing command)
@@ -388,12 +388,12 @@ Modify the `get_course_videos` Tauri command to compute the `downloaded` field f
 5. If no `file_path`, set `downloaded = false`
 
 **Acceptance Criteria**:
-- [ ] `get_course_videos` command loops through videos after database query
-- [ ] Check `file_path.is_some()` before filesystem check
-- [ ] `video.downloaded` set from `is_video_downloaded()` result
-- [ ] Videos without `file_path` show `downloaded: false`
-- [ ] Command still returns `Vec<db::CourseContent>`
-- [ ] Command compiles and works correctly
+- [x] `get_course_videos` command loops through videos after database query
+- [x] Check `file_path.is_some()` before filesystem check
+- [x] `video.downloaded` set from `is_video_downloaded_fs()` result
+- [x] Videos without `file_path` show `downloaded: false`
+- [x] Command still returns `Vec<db::CourseContent>`
+- [x] Command compiles and works correctly
 
 **Priority**: P0 (Critical)
 
