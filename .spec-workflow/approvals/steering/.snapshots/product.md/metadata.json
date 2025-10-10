@@ -1,0 +1,14 @@
+{
+  "filePath": ".spec-workflow/steering/product.md",
+  "currentVersion": 1,
+  "snapshots": [
+    {
+      "version": 1,
+      "filename": "snapshot-001.json",
+      "timestamp": "2025-10-10T04:33:17.338Z",
+      "trigger": "initial",
+      "approvalId": "approval_1760070797333_vm51dw0yd",
+      "approvalTitle": "Product Document - MIT OCW Offline Vision"
+    }
+  ]
+}
