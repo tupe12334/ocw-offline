@@ -8,7 +8,7 @@ Implementation tasks for filesystem-based download state detection. Tasks are or
 
 ## Task 1: Create Filesystem State Detection Module
 
-**Status**: `[ ]`
+**Status**: `[x]`
 
 **Files**:
 - `apps/ocw-offline/src-tauri/src/download_state.rs` (new file)
@@ -26,13 +26,13 @@ Create a new Rust module dedicated to filesystem-based download state detection.
 7. Add error handling that returns `false` on filesystem errors (safe default)
 
 **Acceptance Criteria**:
-- [ ] Module compiles without errors
-- [ ] `is_course_downloaded()` checks if `{storage}/courses/{slug}.zip` exists and has size > 0
-- [ ] `is_video_downloaded()` checks if video file exists and has size > 0
-- [ ] `get_course_download_path()` constructs correct path following existing convention
-- [ ] All functions handle filesystem errors gracefully (return false, don't panic)
-- [ ] No external dependencies added (uses only `std::path`, `std::fs`)
-- [ ] Functions are public and well-documented with doc comments
+- [x] Module compiles without errors
+- [x] `is_course_downloaded()` checks if `{storage}/courses/{slug}.zip` exists and has size > 0
+- [x] `is_video_downloaded()` checks if video file exists and has size > 0
+- [x] `get_course_download_path()` constructs correct path following existing convention
+- [x] All functions handle filesystem errors gracefully (return false, don't panic)
+- [x] No external dependencies added (uses only `std::path`, `std::fs`)
+- [x] Functions are public and well-documented with doc comments
 
 **Priority**: P0 (Critical)
 

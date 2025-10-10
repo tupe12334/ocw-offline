@@ -159,6 +159,92 @@ pub async fn cleanup_partial_files(state: &DownloadState) -> Result<()> {
     Ok(())
 }
 
+// ============================================================================
+// Filesystem-Based Download State Detection
+// ============================================================================
+
+/// Check if course is downloaded by verifying ZIP file exists
+///
+/// This function determines download state from the filesystem itself,
+/// not from database flags. This eliminates state desynchronization issues.
+///
+/// # Arguments
+/// * `storage_path` - Root storage directory path
+/// * `course_slug` - Course slug identifier (e.g., "6-001-fall-2023")
+///
+/// # Returns
+/// `true` if course ZIP file exists and has size > 0, `false` otherwise
+///
+/// # Note
+/// Returns `false` on filesystem errors (permissions, I/O) - safe default
+pub fn is_course_downloaded_fs(storage_path: &std::path::Path, course_slug: &str) -> bool {
+    let zip_path = get_course_download_path_fs(storage_path, course_slug);
+
+    // Check if file exists and has non-zero size
+    match zip_path.metadata() {
+        Ok(metadata) => metadata.is_file() && metadata.len() > 0,
+        Err(_) => false, // File doesn't exist or permission error - treat as not downloaded
+    }
+}
+
+/// Check if video is downloaded by verifying file exists
+///
+/// # Arguments
+/// * `file_path` - Full path to the video file
+///
+/// # Returns
+/// `true` if video file exists and has size > 0, `false` otherwise
+///
+/// # Note
+/// Returns `false` on filesystem errors (permissions, I/O) - safe default
+pub fn is_video_downloaded_fs(file_path: &std::path::Path) -> bool {
+    match file_path.metadata() {
+        Ok(metadata) => metadata.is_file() && metadata.len() > 0,
+        Err(_) => false, // File doesn't exist or permission error - treat as not downloaded
+    }
+}
+
+/// Get expected download path for a course
+///
+/// # Arguments
+/// * `storage_path` - Root storage directory path
+/// * `course_slug` - Course slug identifier
+///
+/// # Returns
+/// PathBuf pointing to `{storage_path}/courses/{course_slug}.zip`
+pub fn get_course_download_path_fs(storage_path: &std::path::Path, course_slug: &str) -> PathBuf {
+    storage_path
+        .join("courses")
+        .join(format!("{}.zip", course_slug))
+}
+
+/// Download completeness state for filesystem-based detection
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DownloadCompletenessState {
+    /// Download is complete and verified
+    Complete,
+    /// Download is partial (for future use)
+    Partial,
+    /// Not downloaded
+    None,
+}
+
+/// Get download completeness state for a course
+///
+/// # Arguments
+/// * `course_path` - Path to the course ZIP file
+///
+/// # Returns
+/// DownloadCompletenessState indicating completeness
+pub fn get_download_completeness_fs(course_path: &std::path::Path) -> DownloadCompletenessState {
+    match course_path.metadata() {
+        Ok(metadata) if metadata.is_file() && metadata.len() > 0 => {
+            DownloadCompletenessState::Complete
+        }
+        _ => DownloadCompletenessState::None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
