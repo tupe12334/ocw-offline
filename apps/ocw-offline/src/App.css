@@ -1,24 +1,83 @@
-.logo.vite:hover {
-  filter: drop-shadow(0 0 2em #747bff);
-}
-
-.logo.react:hover {
-  filter: drop-shadow(0 0 2em #61dafb);
-}
+/* Light theme (default) */
 :root {
   font-family: Inter, Avenir, Helvetica, Arial, sans-serif;
   font-size: 16px;
   line-height: 24px;
   font-weight: 400;
 
-  color: #0f0f0f;
-  background-color: #f6f6f6;
-
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   -webkit-text-size-adjust: 100%;
+}
+
+/* Light theme variables */
+[data-theme="light"] {
+  --bg-primary: #f5f5f5;
+  --bg-secondary: #ffffff;
+  --bg-tertiary: #f9f9f9;
+  --bg-success: #e8f5e9;
+  --bg-warning: #fff3e0;
+
+  --text-primary: #0f0f0f;
+  --text-secondary: #333333;
+  --text-inverse: #ffffff;
+
+  --border-color: #cccccc;
+  --border-light: #dddddd;
+
+  --accent-primary: #8B0000;
+  --accent-hover: #a30000;
+
+  --button-bg: #ffffff;
+  --button-text: #0f0f0f;
+  --button-hover-border: #396cd8;
+  --button-active-bg: #e8e8e8;
+
+  --link-color: #646cff;
+  --link-hover: #535bf2;
+
+  --shadow: rgba(0, 0, 0, 0.1);
+  --shadow-strong: rgba(0, 0, 0, 0.2);
+}
+
+/* Dark theme variables */
+[data-theme="dark"] {
+  --bg-primary: #1a1a1a;
+  --bg-secondary: #2a2a2a;
+  --bg-tertiary: #333333;
+  --bg-success: #1b5e20;
+  --bg-warning: #e65100;
+
+  --text-primary: #f6f6f6;
+  --text-secondary: #e0e0e0;
+  --text-inverse: #0f0f0f;
+
+  --border-color: #444444;
+  --border-light: #555555;
+
+  --accent-primary: #c62828;
+  --accent-hover: #d32f2f;
+
+  --button-bg: #3a3a3a;
+  --button-text: #ffffff;
+  --button-hover-border: #5a8fd8;
+  --button-active-bg: #4a4a4a;
+
+  --link-color: #8b9aff;
+  --link-hover: #24c8db;
+
+  --shadow: rgba(0, 0, 0, 0.3);
+  --shadow-strong: rgba(0, 0, 0, 0.5);
+}
+
+.logo.vite:hover {
+  filter: drop-shadow(0 0 2em #747bff);
+}
+
+.logo.react:hover {
+  filter: drop-shadow(0 0 2em #61dafb);
 }
 
 .container {
@@ -48,12 +107,12 @@
 
 a {
   font-weight: 500;
-  color: #646cff;
+  color: var(--link-color);
   text-decoration: inherit;
 }
 
 a:hover {
-  color: #535bf2;
+  color: var(--link-hover);
 }
 
 h1 {
@@ -68,10 +127,10 @@ button {
   font-size: 1em;
   font-weight: 500;
   font-family: inherit;
-  color: #0f0f0f;
-  background-color: #ffffff;
+  color: var(--button-text);
+  background-color: var(--button-bg);
   transition: border-color 0.25s;
-  box-shadow: 0 2px 2px rgba(0, 0, 0, 0.2);
+  box-shadow: 0 2px 2px var(--shadow-strong);
 }
 
 button {
@@ -79,11 +138,17 @@ button {
 }
 
 button:hover {
-  border-color: #396cd8;
+  border-color: var(--button-hover-border);
 }
+
 button:active {
-  border-color: #396cd8;
-  background-color: #e8e8e8;
+  border-color: var(--button-hover-border);
+  background-color: var(--button-active-bg);
+}
+
+button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 
 input,
@@ -93,24 +158,4 @@ button {
 
 #greet-input {
   margin-right: 5px;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    color: #f6f6f6;
-    background-color: #2f2f2f;
-  }
-
-  a:hover {
-    color: #24c8db;
-  }
-
-  input,
-  button {
-    color: #ffffff;
-    background-color: #0f0f0f98;
-  }
-  button:active {
-    background-color: #0f0f0f69;
-  }
 }

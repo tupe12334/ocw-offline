@@ -29,27 +29,50 @@ export function Settings() {
   };
 
   return (
-    <div style={{ padding: '20px' }}>
-      <h2>Settings</h2>
+    <div style={{ padding: '20px', color: 'var(--text-primary)' }}>
+      <h2 style={{ color: 'var(--text-primary)' }}>Settings</h2>
 
-      <div style={{ marginBottom: '20px' }}>
-        <h3>Storage Location</h3>
-        <p>{storagePath || 'Not set'}</p>
+      <div style={{
+        marginBottom: '20px',
+        padding: '15px',
+        backgroundColor: 'var(--bg-tertiary)',
+        borderRadius: '8px',
+        border: '1px solid var(--border-color)',
+      }}>
+        <h3 style={{ color: 'var(--text-primary)' }}>Storage Location</h3>
+        <p style={{ color: 'var(--text-secondary)' }}>{storagePath || 'Not set'}</p>
       </div>
 
-      <div style={{ marginBottom: '20px' }}>
+      <div style={{
+        marginBottom: '20px',
+        padding: '15px',
+        backgroundColor: 'var(--bg-tertiary)',
+        borderRadius: '8px',
+        border: '1px solid var(--border-color)',
+      }}>
+        <h3 style={{ color: 'var(--text-primary)' }}>Database</h3>
         <button onClick={initializeApp}>Initialize Database</button>
         {initMessage && (
-          <p style={{ marginTop: '10px', color: initMessage.includes('Error') ? 'red' : 'green' }}>
+          <p style={{
+            marginTop: '10px',
+            color: initMessage.includes('Error') ? '#f44336' : '#4caf50',
+          }}>
             {initMessage}
           </p>
         )}
       </div>
 
-      <div>
-        <h3>About</h3>
-        <p>MIT OCW Offline - Desktop application for offline access to MIT OpenCourseWare</p>
-        <p>Built with Tauri + React</p>
+      <div style={{
+        padding: '15px',
+        backgroundColor: 'var(--bg-tertiary)',
+        borderRadius: '8px',
+        border: '1px solid var(--border-color)',
+      }}>
+        <h3 style={{ color: 'var(--text-primary)' }}>About</h3>
+        <p style={{ color: 'var(--text-secondary)' }}>
+          MIT OCW Offline - Desktop application for offline access to MIT OpenCourseWare
+        </p>
+        <p style={{ color: 'var(--text-secondary)' }}>Built with Tauri + React</p>
       </div>
     </div>
   );

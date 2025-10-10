@@ -62,12 +62,23 @@ export function CourseBrowser() {
           placeholder="Search courses..."
           value={filter.search}
           onChange={(e) => setFilter({ ...filter, search: e.target.value })}
-          style={{ flex: 1, padding: '8px' }}
+          style={{
+            flex: 1,
+            padding: '8px',
+            backgroundColor: 'var(--button-bg)',
+            color: 'var(--button-text)',
+            border: '1px solid var(--border-color)',
+          }}
         />
         <select
           value={filter.level}
           onChange={(e) => setFilter({ ...filter, level: e.target.value })}
-          style={{ padding: '8px' }}
+          style={{
+            padding: '8px',
+            backgroundColor: 'var(--button-bg)',
+            color: 'var(--button-text)',
+            border: '1px solid var(--border-color)',
+          }}
         >
           <option value="">All Levels</option>
           <option value="Undergraduate">Undergraduate</option>
@@ -79,7 +90,12 @@ export function CourseBrowser() {
           placeholder="Department..."
           value={filter.department}
           onChange={(e) => setFilter({ ...filter, department: e.target.value })}
-          style={{ padding: '8px' }}
+          style={{
+            padding: '8px',
+            backgroundColor: 'var(--button-bg)',
+            color: 'var(--button-text)',
+            border: '1px solid var(--border-color)',
+          }}
         />
       </div>
 
@@ -92,13 +108,14 @@ export function CourseBrowser() {
           <div
             key={course.course_id}
             style={{
-              border: '1px solid #ccc',
+              border: '1px solid var(--border-color)',
               borderRadius: '8px',
               padding: '15px',
-              backgroundColor: '#f9f9f9',
+              backgroundColor: 'var(--bg-tertiary)',
+              color: 'var(--text-primary)',
             }}
           >
-            <h3>{course.title}</h3>
+            <h3 style={{ color: 'var(--text-primary)' }}>{course.title}</h3>
             <p><strong>Course ID:</strong> {course.course_id}</p>
             <p><strong>Department:</strong> {course.department}</p>
             <p><strong>Level:</strong> {course.level}</p>
@@ -107,7 +124,12 @@ export function CourseBrowser() {
               <button onClick={() => handleDownload(course.url)}>
                 Download Course
               </button>
-              <a href={course.url} target="_blank" rel="noopener noreferrer">
+              <a
+                href={course.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{ color: 'var(--link-color)' }}
+              >
                 View on MIT OCW
               </a>
             </div>
