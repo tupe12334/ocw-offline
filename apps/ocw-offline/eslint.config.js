@@ -1,37 +1,37 @@
-import js from '@eslint/js';
-import tseslint from 'typescript-eslint';
-import react from 'eslint-plugin-react';
-import reactHooks from 'eslint-plugin-react-hooks';
+import config from 'eslint-config-agent';
+import dddPlugin from 'eslint-plugin-ddd';
 
-export default tseslint.config(
-  js.configs.recommended,
-  ...tseslint.configs.recommended,
-  {
-    files: ['**/*.{ts,tsx}'],
-    plugins: {
-      react,
-      'react-hooks': reactHooks,
-    },
-    rules: {
-      ...react.configs.recommended.rules,
-      ...reactHooks.configs.recommended.rules,
-      'react/react-in-jsx-scope': 'off',
-      'react/prop-types': 'off',
-    },
-    settings: {
-      react: {
-        version: 'detect',
-      },
-    },
-    languageOptions: {
-      parserOptions: {
-        ecmaFeatures: {
-          jsx: true,
-        },
-      },
-    },
+// Flatten any nested arrays in the base config (workaround for react-hooks array nesting issue)
+const flattenedConfig = config.flat(1);
+
+// Add DDD rules
+const dddConfig = {
+  plugins: {
+    ddd: dddPlugin,
   },
+  rules: {
+    "ddd/require-spec-file": ["error", {
+      excludePatterns: [
+        "**/*.spec.js",
+        "**/*.spec.ts",
+        "**/*.test.js",
+        "**/*.test.ts",
+        "**/index.js",
+        "**/index.ts",
+        "**/*.d.ts",
+        "**/*.config.js",
+        "**/*.config.ts",
+        "**/eslint.config.js",
+        "**/*.stories.{js,jsx,ts,tsx}",
+      ],
+    }],
+  },
+};
+
+export default [
+  ...flattenedConfig,
+  dddConfig,
   {
     ignores: ['dist/', 'node_modules/', 'src-tauri/'],
   }
-);
+];
