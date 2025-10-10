@@ -76,7 +76,8 @@ async fn parse_video_gallery(html: &str) -> Result<Vec<VideoInfo>> {
 /// Extract YouTube video ID from iframe src URL
 fn extract_youtube_id(iframe_src: &str) -> Option<String> {
     // YouTube IDs are exactly 11 characters: alphanumeric, underscore, or hyphen
-    let re = Regex::new(r"youtube\.com/embed/([a-zA-Z0-9_-]{11})").ok()?;
+    // Match must be followed by /, ?, &, or end of string to ensure exact length
+    let re = Regex::new(r"youtube\.com/embed/([a-zA-Z0-9_-]{11})(?:[/?&]|$)").ok()?;
 
     re.captures(iframe_src)
         .and_then(|caps| caps.get(1))

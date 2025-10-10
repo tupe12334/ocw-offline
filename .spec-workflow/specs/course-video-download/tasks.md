@@ -652,7 +652,7 @@ Instructions:
 
 ## Task 6: Add Video Download UI Integration (Optional)
 
-**Status**: `[ ]`
+**Status**: `[x]`
 
 **Files**:
 - `apps/ocw-offline/src/components/CourseBrowser.tsx` (modify existing)
@@ -770,7 +770,7 @@ Instructions:
 
 ## Task 7: Add Unit Tests for Video Modules
 
-**Status**: `[ ]`
+**Status**: `[x]`
 
 **Files**:
 - `apps/ocw-offline/src-tauri/src/video_scraper.rs` (add test module)
@@ -923,7 +923,7 @@ Instructions:
 
 ## Task 8: Add Integration and E2E Tests
 
-**Status**: `[ ]`
+**Status**: `[-]`
 
 **Files**:
 - `apps/ocw-offline/src-tauri/tests/integration_video.rs` (new file)

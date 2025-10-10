@@ -131,6 +131,9 @@ pub async fn init_db(db_path: &str) -> Result<SqlitePool> {
         .execute(&pool)
         .await?;
 
+    // Run migrations
+    migrate_db_v3(&pool).await?;
+
     Ok(pool)
 }
 
@@ -206,6 +209,38 @@ pub async fn migrate_db_v2(pool: &SqlitePool) -> Result<()> {
 
     // Create indexes if they don't exist
     sqlx::query("CREATE INDEX IF NOT EXISTS idx_courses_last_synced ON courses(last_synced_at)")
+        .execute(pool)
+        .await?;
+
+    Ok(())
+}
+
+/// Migration v3: Add download control state persistence
+pub async fn migrate_db_v3(pool: &SqlitePool) -> Result<()> {
+    // Add download_status column to courses table
+    sqlx::query("ALTER TABLE courses ADD COLUMN download_status TEXT DEFAULT 'queued'")
+        .execute(pool)
+        .await
+        .ok(); // Ignore if column exists
+
+    // Create download_state table
+    sqlx::query(
+        r#"
+        CREATE TABLE IF NOT EXISTS download_state (
+            course_id INTEGER PRIMARY KEY,
+            state_json TEXT NOT NULL,
+            status TEXT NOT NULL CHECK (status IN ('queued', 'active', 'paused', 'stopped', 'completed', 'failed')),
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE
+        )
+        "#,
+    )
+    .execute(pool)
+    .await?;
+
+    // Create index for status queries
+    sqlx::query("CREATE INDEX IF NOT EXISTS idx_download_state_status ON download_state(status)")
         .execute(pool)
         .await?;
 
@@ -385,6 +420,93 @@ pub async fn mark_video_failed(
     Ok(())
 }
 
+// DOWNLOAD STATE FUNCTIONS
+
+/// Insert or update download state
+pub async fn upsert_download_state(
+    pool: &SqlitePool,
+    course_id: i64,
+    state_json: &str,
+    status: &str,
+) -> Result<()> {
+    let now = chrono::Utc::now().to_rfc3339();
+
+    sqlx::query(
+        r#"
+        INSERT INTO download_state (course_id, state_json, status, updated_at)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(course_id) DO UPDATE SET
+            state_json = excluded.state_json,
+            status = excluded.status,
+            updated_at = excluded.updated_at
+        "#,
+    )
+    .bind(course_id)
+    .bind(state_json)
+    .bind(status)
+    .bind(&now)
+    .execute(pool)
+    .await?;
+
+    Ok(())
+}
+
+/// Get download state for a course
+pub async fn get_download_state(
+    pool: &SqlitePool,
+    course_id: i64,
+) -> Result<Option<(String, String)>> {
+    let result = sqlx::query_as::<_, (String, String)>(
+        "SELECT state_json, status FROM download_state WHERE course_id = ?"
+    )
+    .bind(course_id)
+    .fetch_optional(pool)
+    .await?;
+
+    Ok(result)
+}
+
+/// Delete download state
+pub async fn delete_download_state(
+    pool: &SqlitePool,
+    course_id: i64,
+) -> Result<()> {
+    sqlx::query("DELETE FROM download_state WHERE course_id = ?")
+        .bind(course_id)
+        .execute(pool)
+        .await?;
+
+    Ok(())
+}
+
+/// Update course download status
+pub async fn update_course_download_status(
+    pool: &SqlitePool,
+    course_id: i64,
+    status: &str,
+) -> Result<()> {
+    sqlx::query(
+        "UPDATE courses SET download_status = ? WHERE id = ?"
+    )
+    .bind(status)
+    .bind(course_id)
+    .execute(pool)
+    .await?;
+
+    Ok(())
+}
+
+/// Get all courses with paused downloads
+pub async fn get_paused_downloads(pool: &SqlitePool) -> Result<Vec<Course>> {
+    let courses = sqlx::query_as::<_, Course>(
+        "SELECT * FROM courses WHERE download_status = 'paused'"
+    )
+    .fetch_all(pool)
+    .await?;
+
+    Ok(courses)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -408,6 +530,25 @@ mod tests {
                 created_at TEXT DEFAULT CURRENT_TIMESTAMP,
                 updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
                 last_synced_at TEXT DEFAULT CURRENT_TIMESTAMP
+            )
+            "#,
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        sqlx::query(
+            r#"
+            CREATE TABLE IF NOT EXISTS course_content (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                course_id INTEGER NOT NULL,
+                content_type TEXT NOT NULL,
+                title TEXT NOT NULL,
+                url TEXT NOT NULL,
+                file_path TEXT,
+                downloaded BOOLEAN DEFAULT 0,
+                size_bytes INTEGER,
+                FOREIGN KEY (course_id) REFERENCES courses(id)
             )
             "#,
         )
@@ -526,5 +667,359 @@ mod tests {
         assert_eq!(all[0].title, "Intro to CS - New Title");
         assert_eq!(all[0].url, "https://ocw.mit.edu/courses/6-001-updated");
         assert_eq!(all[0].description, Some("New description".to_string()));
+    }
+
+    // VIDEO DATABASE TESTS
+
+    #[tokio::test]
+    async fn test_insert_and_get_videos() {
+        let pool = setup_test_db().await;
+
+        // First insert a course
+        let courses = vec![
+            CourseInfo {
+                course_id: "6.001".to_string(),
+                title: "Intro to CS".to_string(),
+                department: "EECS".to_string(),
+                level: "Undergraduate".to_string(),
+                url: "https://ocw.mit.edu/courses/6-001".to_string(),
+                description: None,
+            }
+        ];
+        upsert_courses(&pool, &courses).await.unwrap();
+
+        // Get the course ID
+        let all_courses = get_all_courses(&pool).await.unwrap();
+        let course_id = all_courses[0].id;
+
+        // Insert videos
+        let videos = vec![
+            crate::video_scraper::VideoInfo {
+                youtube_id: "dQw4w9WgXcQ".to_string(),
+                title: "Lecture 1: Introduction".to_string(),
+                youtube_url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ".to_string(),
+                lecture_number: Some(1),
+            },
+            crate::video_scraper::VideoInfo {
+                youtube_id: "abc123XYZ_-".to_string(),
+                title: "Lecture 2: Data Structures".to_string(),
+                youtube_url: "https://www.youtube.com/watch?v=abc123XYZ_-".to_string(),
+                lecture_number: Some(2),
+            }
+        ];
+
+        insert_videos(&pool, course_id, &videos).await.unwrap();
+
+        // Retrieve videos
+        let retrieved = get_course_videos(&pool, course_id).await.unwrap();
+        assert_eq!(retrieved.len(), 2);
+        assert_eq!(retrieved[0].content_type, "video");
+        assert_eq!(retrieved[0].title, "Lecture 1: Introduction");
+        assert_eq!(retrieved[0].url, "https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+        assert_eq!(retrieved[0].downloaded, false);
+        assert_eq!(retrieved[0].file_path, None);
+        assert_eq!(retrieved[0].size_bytes, None);
+
+        assert_eq!(retrieved[1].content_type, "video");
+        assert_eq!(retrieved[1].title, "Lecture 2: Data Structures");
+    }
+
+    #[tokio::test]
+    async fn test_insert_videos_empty() {
+        let pool = setup_test_db().await;
+
+        // Insert course
+        let courses = vec![
+            CourseInfo {
+                course_id: "6.001".to_string(),
+                title: "Intro to CS".to_string(),
+                department: "EECS".to_string(),
+                level: "Undergraduate".to_string(),
+                url: "https://ocw.mit.edu/courses/6-001".to_string(),
+                description: None,
+            }
+        ];
+        upsert_courses(&pool, &courses).await.unwrap();
+        let course_id = get_all_courses(&pool).await.unwrap()[0].id;
+
+        // Insert empty vector
+        let videos: Vec<crate::video_scraper::VideoInfo> = vec![];
+        insert_videos(&pool, course_id, &videos).await.unwrap();
+
+        // Should have no videos
+        let retrieved = get_course_videos(&pool, course_id).await.unwrap();
+        assert_eq!(retrieved.len(), 0);
+    }
+
+    #[tokio::test]
+    async fn test_update_video_download_status() {
+        let pool = setup_test_db().await;
+
+        // Insert course and video
+        let courses = vec![
+            CourseInfo {
+                course_id: "6.001".to_string(),
+                title: "Intro to CS".to_string(),
+                department: "EECS".to_string(),
+                level: "Undergraduate".to_string(),
+                url: "https://ocw.mit.edu/courses/6-001".to_string(),
+                description: None,
+            }
+        ];
+        upsert_courses(&pool, &courses).await.unwrap();
+        let course_id = get_all_courses(&pool).await.unwrap()[0].id;
+
+        let videos = vec![
+            crate::video_scraper::VideoInfo {
+                youtube_id: "dQw4w9WgXcQ".to_string(),
+                title: "Lecture 1".to_string(),
+                youtube_url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ".to_string(),
+                lecture_number: Some(1),
+            }
+        ];
+        insert_videos(&pool, course_id, &videos).await.unwrap();
+
+        // Update download status
+        let file_path = std::path::Path::new("/videos/lecture-1.mp4");
+        let file_size = 1024 * 1024 * 50; // 50 MB
+
+        update_video_download_status(
+            &pool,
+            course_id,
+            "dQw4w9WgXcQ",
+            file_path,
+            file_size
+        ).await.unwrap();
+
+        // Verify update
+        let retrieved = get_course_videos(&pool, course_id).await.unwrap();
+        assert_eq!(retrieved.len(), 1);
+        assert_eq!(retrieved[0].downloaded, true);
+        assert_eq!(retrieved[0].file_path, Some("/videos/lecture-1.mp4".to_string()));
+        assert_eq!(retrieved[0].size_bytes, Some(file_size as i64));
+    }
+
+    #[tokio::test]
+    async fn test_get_course_videos_filters_by_type() {
+        let pool = setup_test_db().await;
+
+        // Insert course
+        let courses = vec![
+            CourseInfo {
+                course_id: "6.001".to_string(),
+                title: "Intro to CS".to_string(),
+                department: "EECS".to_string(),
+                level: "Undergraduate".to_string(),
+                url: "https://ocw.mit.edu/courses/6-001".to_string(),
+                description: None,
+            }
+        ];
+        upsert_courses(&pool, &courses).await.unwrap();
+        let course_id = get_all_courses(&pool).await.unwrap()[0].id;
+
+        // Insert video
+        let videos = vec![
+            crate::video_scraper::VideoInfo {
+                youtube_id: "dQw4w9WgXcQ".to_string(),
+                title: "Lecture 1".to_string(),
+                youtube_url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ".to_string(),
+                lecture_number: Some(1),
+            }
+        ];
+        insert_videos(&pool, course_id, &videos).await.unwrap();
+
+        // Insert non-video content manually
+        sqlx::query(
+            r#"
+            INSERT INTO course_content (course_id, content_type, title, url, downloaded, file_path, size_bytes)
+            VALUES (?, 'pdf', 'Lecture Notes', 'https://example.com/notes.pdf', false, NULL, NULL)
+            "#,
+        )
+        .bind(course_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        // get_course_videos should only return videos
+        let videos_only = get_course_videos(&pool, course_id).await.unwrap();
+        assert_eq!(videos_only.len(), 1);
+        assert_eq!(videos_only[0].content_type, "video");
+
+        // get_course_content should return all content
+        let all_content = get_course_content(&pool, course_id).await.unwrap();
+        assert_eq!(all_content.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn test_mark_video_failed() {
+        let pool = setup_test_db().await;
+
+        // This function just logs errors, so we're just testing it doesn't panic
+        let result = mark_video_failed(
+            &pool,
+            1,
+            "dQw4w9WgXcQ",
+            "Network timeout"
+        ).await;
+
+        assert!(result.is_ok());
+    }
+
+    // DOWNLOAD STATE TESTS
+
+    async fn setup_test_db_with_download_state() -> SqlitePool {
+        let pool = setup_test_db().await;
+
+        // Add download_state table
+        sqlx::query(
+            r#"
+            CREATE TABLE IF NOT EXISTS download_state (
+                course_id INTEGER PRIMARY KEY,
+                state_json TEXT NOT NULL,
+                status TEXT NOT NULL CHECK (status IN ('queued', 'active', 'paused', 'stopped', 'completed', 'failed')),
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+            )
+            "#,
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        // Insert a test course
+        let courses = vec![CourseInfo {
+            course_id: "test-course".to_string(),
+            title: "Test Course".to_string(),
+            department: "Test Dept".to_string(),
+            level: "Undergraduate".to_string(),
+            url: "https://example.com/test".to_string(),
+            description: None,
+        }];
+        upsert_courses(&pool, &courses).await.unwrap();
+
+        pool
+    }
+
+    #[tokio::test]
+    async fn test_upsert_download_state() {
+        let pool = setup_test_db_with_download_state().await;
+        let state_json = r#"{"course_id":1,"status":"paused"}"#;
+
+        // Insert state
+        upsert_download_state(&pool, 1, state_json, "paused").await.unwrap();
+
+        // Retrieve state
+        let result = get_download_state(&pool, 1).await.unwrap().unwrap();
+        assert_eq!(result.0, state_json);
+        assert_eq!(result.1, "paused");
+
+        // Update state
+        let state_json2 = r#"{"course_id":1,"status":"active"}"#;
+        upsert_download_state(&pool, 1, state_json2, "active").await.unwrap();
+
+        // Verify updated
+        let result = get_download_state(&pool, 1).await.unwrap().unwrap();
+        assert_eq!(result.0, state_json2);
+        assert_eq!(result.1, "active");
+
+        // Verify still only one row
+        let count: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM download_state")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(count.0, 1);
+    }
+
+    #[tokio::test]
+    async fn test_get_download_state_not_found() {
+        let pool = setup_test_db_with_download_state().await;
+
+        // Query non-existent state
+        let result = get_download_state(&pool, 999).await.unwrap();
+        assert!(result.is_none());
+    }
+
+    #[tokio::test]
+    async fn test_delete_download_state() {
+        let pool = setup_test_db_with_download_state().await;
+        let state_json = r#"{"course_id":1,"status":"completed"}"#;
+
+        // Insert state
+        upsert_download_state(&pool, 1, state_json, "completed").await.unwrap();
+
+        // Verify it exists
+        let result = get_download_state(&pool, 1).await.unwrap();
+        assert!(result.is_some());
+
+        // Delete state
+        delete_download_state(&pool, 1).await.unwrap();
+
+        // Verify it's gone
+        let result = get_download_state(&pool, 1).await.unwrap();
+        assert!(result.is_none());
+    }
+
+    #[tokio::test]
+    async fn test_update_course_download_status() {
+        let pool = setup_test_db_with_download_state().await;
+
+        // Add download_status column to courses
+        sqlx::query("ALTER TABLE courses ADD COLUMN download_status TEXT DEFAULT 'queued'")
+            .execute(&pool)
+            .await
+            .ok();
+
+        // Get course ID
+        let all_courses = get_all_courses(&pool).await.unwrap();
+        let course_id = all_courses[0].id;
+
+        // Update download status
+        update_course_download_status(&pool, course_id, "active").await.unwrap();
+
+        // Verify update (note: we'd need to add download_status to Course struct to check)
+        // For now just ensure no error
+    }
+
+    #[tokio::test]
+    async fn test_get_paused_downloads() {
+        let pool = setup_test_db_with_download_state().await;
+
+        // Add download_status column to courses if not exists
+        sqlx::query("ALTER TABLE courses ADD COLUMN download_status TEXT DEFAULT 'queued'")
+            .execute(&pool)
+            .await
+            .ok();
+
+        // Insert some courses
+        let courses = vec![
+            CourseInfo {
+                course_id: "course1".to_string(),
+                title: "Course 1".to_string(),
+                department: "Dept".to_string(),
+                level: "Undergraduate".to_string(),
+                url: "https://example.com/1".to_string(),
+                description: None,
+            },
+            CourseInfo {
+                course_id: "course2".to_string(),
+                title: "Course 2".to_string(),
+                department: "Dept".to_string(),
+                level: "Graduate".to_string(),
+                url: "https://example.com/2".to_string(),
+                description: None,
+            },
+        ];
+        upsert_courses(&pool, &courses).await.unwrap();
+
+        // Get course IDs
+        let all_courses = get_all_courses(&pool).await.unwrap();
+
+        // Set one to paused
+        update_course_download_status(&pool, all_courses[0].id, "paused").await.unwrap();
+
+        // Get paused downloads
+        let paused = get_paused_downloads(&pool).await.unwrap();
+        assert_eq!(paused.len(), 1);
+        assert_eq!(paused[0].course_id, "test-course"); // From setup
     }
 }

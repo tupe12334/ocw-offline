@@ -1,16 +1,20 @@
 mod db;
 mod downloader;
+mod download_controller;
+mod download_state;
 mod video_scraper;
 mod video_downloader;
 
 use anyhow::Result;
 use std::path::PathBuf;
+use std::sync::Arc;
 use tauri::State;
 use tokio::sync::Mutex;
 
 pub struct AppState {
     db_pool: Mutex<Option<sqlx::SqlitePool>>,
     storage_path: Mutex<PathBuf>,
+    download_controller: Arc<Mutex<Option<download_controller::DownloadController>>>,
 }
 
 #[tauri::command]
@@ -26,7 +30,11 @@ async fn init_app(state: State<'_, AppState>) -> Result<String, String> {
         .await
         .map_err(|e| e.to_string())?;
 
-    *state.db_pool.lock().await = Some(pool);
+    *state.db_pool.lock().await = Some(pool.clone());
+
+    // Initialize download controller
+    let controller = download_controller::DownloadController::new(pool, storage_path);
+    *state.download_controller.lock().await = Some(controller);
 
     Ok("Database initialized successfully".to_string())
 }
@@ -328,6 +336,84 @@ async fn get_course_videos(
     Ok(videos)
 }
 
+// DOWNLOAD CONTROL COMMANDS
+
+/// Pause an active download
+#[tauri::command]
+async fn pause_download(
+    state: State<'_, AppState>,
+    course_id: i64,
+) -> Result<String, String> {
+    let controller_guard = state.download_controller.lock().await;
+    let controller = controller_guard
+        .as_ref()
+        .ok_or("Download controller not initialized")?;
+
+    controller
+        .pause_download(course_id)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    Ok("Download paused successfully".to_string())
+}
+
+/// Resume a paused download
+#[tauri::command]
+async fn resume_download(
+    state: State<'_, AppState>,
+    course_id: i64,
+) -> Result<String, String> {
+    let controller_guard = state.download_controller.lock().await;
+    let controller = controller_guard
+        .as_ref()
+        .ok_or("Download controller not initialized")?;
+
+    controller
+        .resume_download(course_id)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    Ok("Download resumed successfully".to_string())
+}
+
+/// Stop a download permanently
+#[tauri::command]
+async fn stop_download(
+    state: State<'_, AppState>,
+    course_id: i64,
+    delete_files: bool,
+) -> Result<String, String> {
+    let controller_guard = state.download_controller.lock().await;
+    let controller = controller_guard
+        .as_ref()
+        .ok_or("Download controller not initialized")?;
+
+    controller
+        .stop_download(course_id, delete_files)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    Ok("Download stopped successfully".to_string())
+}
+
+/// Get all download states
+#[tauri::command]
+async fn get_download_states(
+    state: State<'_, AppState>,
+) -> Result<Vec<download_state::DownloadState>, String> {
+    let controller_guard = state.download_controller.lock().await;
+    let controller = controller_guard
+        .as_ref()
+        .ok_or("Download controller not initialized")?;
+
+    let states = controller
+        .get_all_download_states()
+        .await
+        .map_err(|e| e.to_string())?;
+
+    Ok(states)
+}
+
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -340,6 +426,7 @@ pub fn run() {
         .manage(AppState {
             db_pool: Mutex::new(None),
             storage_path: Mutex::new(storage_path),
+            download_controller: Arc::new(Mutex::new(None)),
         })
         .invoke_handler(tauri::generate_handler![
             init_app,
@@ -353,6 +440,10 @@ pub fn run() {
             detect_course_videos,
             download_course_videos,
             get_course_videos,
+            pause_download,
+            resume_download,
+            stop_download,
+            get_download_states,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -4,6 +4,7 @@ use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
 
 use crate::video_scraper::VideoInfo;
 
@@ -133,16 +134,17 @@ impl VideoDownloadManager {
         }).await.ok();
 
         // 1. Fetch video metadata from YouTube using rustube
-        let video = rustube::Video::from_id(&video_info.youtube_id).await
+        let id = rustube::Id::from_raw(&video_info.youtube_id)
+            .map_err(|e| anyhow::anyhow!("Invalid YouTube ID: {}", e))?;
+        let video = rustube::Video::from_id(id.into_owned()).await
             .map_err(|e| anyhow::anyhow!("Failed to fetch video: {}", e))?;
 
         // 2. Select best quality MP4 stream (<= 1080p)
-        let streams = video.streams().await
-            .map_err(|e| anyhow::anyhow!("Failed to get streams: {}", e))?;
+        let streams = video.streams();
 
         let stream = streams
             .iter()
-            .filter(|s| s.includes_video_track && s.mime.contains("mp4"))
+            .filter(|s| s.includes_video_track && s.mime.subtype().as_str() == "mp4")
             .filter(|s| s.height.unwrap_or(0) <= 1080)
             .max_by_key(|s| s.height.unwrap_or(0))
             .ok_or_else(|| anyhow::anyhow!("No suitable MP4 stream found (<= 1080p)"))?;
@@ -154,13 +156,14 @@ impl VideoDownloadManager {
             current_video,
             total_videos,
             downloaded_bytes: 0,
-            total_bytes: stream.content_length,
+            total_bytes: None, // rustube doesn't expose content_length publicly
             percentage: 0.0,
             status: VideoDownloadStatus::Downloading,
         }).await.ok();
 
         // 3. Download content with timeout
-        let content = tokio::select! {
+        // rustube's download() returns a PathBuf, so we need to download to a temp file
+        let temp_path = tokio::select! {
             result = stream.download() => {
                 result.map_err(|e| anyhow::anyhow!("Download failed: {}", e))?
             }
@@ -169,11 +172,14 @@ impl VideoDownloadManager {
             }
         };
 
-        let file_size = content.len() as u64;
+        // 4. Move the downloaded file to the desired location
+        tokio::fs::rename(&temp_path, &output_path).await
+            .map_err(|e| anyhow::anyhow!("Failed to move file: {}", e))?;
 
-        // 4. Save to file
-        tokio::fs::write(&output_path, &content).await
-            .map_err(|e| anyhow::anyhow!("Failed to write file: {}", e))?;
+        // Get file size
+        let file_size = tokio::fs::metadata(&output_path).await
+            .map_err(|e| anyhow::anyhow!("Failed to get file metadata: {}", e))?
+            .len();
 
         // Send completed status
         progress_tx.send(VideoDownloadProgress {
@@ -231,6 +237,108 @@ impl VideoDownloadManager {
         // Convert Result<Result<T>> to Result<T>
         let results: Result<Vec<_>> = results.into_iter().collect();
         results
+    }
+
+    /// Download single video with cancellation support
+    pub async fn download_video_cancellable(
+        &self,
+        video_info: &VideoInfo,
+        output_dir: &Path,
+        progress_tx: mpsc::Sender<VideoDownloadProgress>,
+        current_video: usize,
+        total_videos: usize,
+        cancellation_token: CancellationToken,
+    ) -> Result<VideoDownloadResult> {
+        // Check cancellation before starting
+        if cancellation_token.is_cancelled() {
+            return Err(anyhow::anyhow!("Download cancelled"));
+        }
+
+        // Use existing download_video implementation
+        // (rustube doesn't support mid-download cancellation, so we check before starting)
+        self.download_video(
+            video_info,
+            output_dir,
+            progress_tx,
+            current_video,
+            total_videos,
+        ).await
+    }
+
+    /// Download multiple videos with cancellation support
+    pub async fn download_videos_batch_cancellable(
+        &self,
+        videos: Vec<VideoInfo>,
+        output_dir: &Path,
+        max_concurrent: usize,
+        cancellation_token: CancellationToken,
+        progress_tx: mpsc::Sender<VideoDownloadProgress>,
+    ) -> Result<Vec<VideoDownloadResult>> {
+        let total_videos = videos.len();
+
+        let tasks = videos.into_iter().enumerate().map(|(idx, video)| {
+            let output_dir = output_dir.to_path_buf();
+            let progress_tx = progress_tx.clone();
+            let storage_path = self.storage_path.clone();
+            let token = cancellation_token.clone();
+
+            async move {
+                // Check cancellation before starting each video
+                if token.is_cancelled() {
+                    return Ok(VideoDownloadResult {
+                        youtube_id: video.youtube_id.clone(),
+                        success: false,
+                        file_path: None,
+                        file_size: None,
+                        error: Some("Download cancelled".to_string()),
+                    });
+                }
+
+                let manager = VideoDownloadManager::new(storage_path);
+                manager.download_video_cancellable(
+                    &video,
+                    &output_dir,
+                    progress_tx,
+                    idx + 1,
+                    total_videos,
+                    token,
+                ).await
+            }
+        });
+
+        let results = futures::stream::iter(tasks)
+            .buffer_unordered(max_concurrent)
+            .collect::<Vec<_>>()
+            .await;
+
+        // Convert Result<Result<T>> to Result<T>
+        let results: Result<Vec<_>> = results.into_iter().collect();
+        results
+    }
+
+    /// Get list of completed video IDs from output directory
+    pub async fn get_completed_videos(&self, output_dir: &Path) -> Result<Vec<String>> {
+        let mut completed = Vec::new();
+
+        if !output_dir.exists() {
+            return Ok(completed);
+        }
+
+        let mut entries = tokio::fs::read_dir(output_dir).await?;
+
+        while let Some(entry) = entries.next_entry().await? {
+            let path = entry.path();
+
+            // Check if it's a completed MP4 file (not .part files)
+            if path.extension().and_then(|s| s.to_str()) == Some("mp4") {
+                if let Some(filename) = path.file_stem().and_then(|s| s.to_str()) {
+                    // Extract the filename as the video identifier
+                    completed.push(filename.to_string());
+                }
+            }
+        }
+
+        Ok(completed)
     }
 }
 
