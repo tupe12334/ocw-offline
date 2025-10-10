@@ -175,7 +175,17 @@ pub async fn get_course_by_url(pool: &SqlitePool, url: &str) -> Result<Option<Co
     Ok(course)
 }
 
-/// Mark a course as downloaded
+/// Mark a course as downloaded (DEPRECATED - use filesystem-based state detection)
+///
+/// This function is deprecated. The application now uses filesystem-based download state detection.
+/// Use `download_state::is_course_downloaded_fs()` to check if a course is downloaded.
+///
+/// This function now only updates the `download_path` metadata field for backward compatibility.
+/// It does NOT update the `downloaded` field.
+#[deprecated(
+    since = "0.2.0",
+    note = "Use filesystem-based state detection via download_state module instead. Function only updates download_path metadata."
+)]
 pub async fn mark_course_downloaded(
     pool: &SqlitePool,
     course_url: &str,
@@ -184,8 +194,7 @@ pub async fn mark_course_downloaded(
     sqlx::query(
         r#"
         UPDATE courses
-        SET downloaded = true,
-            download_path = ?,
+        SET download_path = ?,
             updated_at = CURRENT_TIMESTAMP
         WHERE url = ?
         "#,
