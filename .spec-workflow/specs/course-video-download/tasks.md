@@ -8,7 +8,7 @@ Implementation tasks for the course video download feature. Tasks are ordered fo
 
 ## Task 1: Create Video Scraper Module
 
-**Status**: `[ ]`
+**Status**: `[x]`
 
 **Files**:
 - `apps/ocw-offline/src-tauri/src/video_scraper.rs` (new file)
@@ -112,7 +112,7 @@ Instructions:
 
 ## Task 2: Create Video Downloader Module
 
-**Status**: `[ ]`
+**Status**: `[x]`
 
 **Files**:
 - `apps/ocw-offline/src-tauri/src/video_downloader.rs` (new file)
@@ -252,7 +252,7 @@ Instructions:
 
 ## Task 3: Extend Database Module with Video Functions
 
-**Status**: `[ ]`
+**Status**: `[x]`
 
 **Files**:
 - `apps/ocw-offline/src-tauri/src/db.rs` (modify existing)
@@ -378,7 +378,7 @@ Instructions:
 
 ## Task 4: Add Tauri Commands for Video Operations
 
-**Status**: `[ ]`
+**Status**: `[-]`
 
 **Files**:
 - `apps/ocw-offline/src-tauri/src/lib.rs` (modify existing)
