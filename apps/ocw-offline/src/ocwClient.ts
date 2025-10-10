@@ -1,5 +1,9 @@
 import { OCWClient } from 'ocw-sdk';
 import { CourseInfo } from './types';
+import { OcwApiError } from './errors/OcwApiError';
+import { OcwFetchError } from './errors/OcwFetchError';
+import { OcwSearchError } from './errors/OcwSearchError';
+import { OcwGetCourseError } from './errors/OcwGetCourseError';
 
 interface ApiCourse {
   course_id: string;
@@ -50,7 +54,7 @@ export async function fetchCourses(): Promise<CourseInfo[]> {
       });
 
       if (response.error) {
-        throw new Error(`API error: ${JSON.stringify(response.error)}`);
+        throw new OcwApiError(`API error: ${JSON.stringify(response.error)}`, response.error);
       }
 
       if (!response.data || !response.data.results) {
@@ -92,7 +96,7 @@ export async function fetchCourses(): Promise<CourseInfo[]> {
     return allCourses;
   } catch (error) {
     console.error('Error fetching courses:', error);
-    throw new Error(`Failed to fetch courses: ${error}`);
+    throw new OcwFetchError(`Failed to fetch courses: ${error}`, error);
   }
 }
 
@@ -114,7 +118,7 @@ export async function searchCourses(query: string): Promise<CourseInfo[]> {
     }) as ApiResponse<ApiCoursesResponse>;
 
     if (response.error) {
-      throw new Error(`API error: ${JSON.stringify(response.error)}`);
+      throw new OcwApiError(`API error: ${JSON.stringify(response.error)}`, response.error);
     }
 
     if (!response.data || !response.data.results) {
@@ -135,7 +139,7 @@ export async function searchCourses(query: string): Promise<CourseInfo[]> {
     }));
   } catch (error) {
     console.error('Error searching courses:', error);
-    throw new Error(`Failed to search courses: ${error}`);
+    throw new OcwSearchError(`Failed to search courses: ${error}`, error);
   }
 }
 
@@ -150,7 +154,7 @@ export async function getCourseById(id: number): Promise<CourseInfo | null> {
       if (response.error.toString().includes('404')) {
         return null;
       }
-      throw new Error(`API error: ${JSON.stringify(response.error)}`);
+      throw new OcwApiError(`API error: ${JSON.stringify(response.error)}`, response.error);
     }
 
     if (!response.data) {
@@ -172,6 +176,6 @@ export async function getCourseById(id: number): Promise<CourseInfo | null> {
     };
   } catch (error) {
     console.error('Error getting course:', error);
-    throw new Error(`Failed to get course: ${error}`);
+    throw new OcwGetCourseError(`Failed to get course: ${error}`, error);
   }
 }
