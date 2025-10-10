@@ -3,8 +3,10 @@
   "title": "Requirements: Download Pause/Stop/Resume Control",
   "filePath": ".spec-workflow/specs/download-control/requirements.md",
   "type": "document",
-  "status": "pending",
+  "status": "approved",
   "createdAt": "2025-10-10T19:16:33.322Z",
   "category": "spec",
-  "categoryName": "download-control"
+  "categoryName": "download-control",
+  "response": "Approved",
+  "respondedAt": "2025-10-10T19:19:04.530Z"
 }
