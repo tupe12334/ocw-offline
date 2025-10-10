@@ -1,6 +1,25 @@
 import { OCWClient } from 'ocw-sdk';
 import { CourseInfo } from './types';
 
+interface ApiCourse {
+  course_id: string;
+  title: string;
+  department: string | string[];
+  level: string | string[];
+  url: string;
+  description: string | null;
+}
+
+interface ApiCoursesResponse {
+  results: ApiCourse[];
+  count: number;
+}
+
+interface ApiResponse<T> {
+  data?: T;
+  error?: unknown;
+}
+
 // Create OCWClient instance with type assertion for dynamic methods
 const client = new OCWClient() as OCWClient & {
   listCourses: (params?: {
@@ -8,8 +27,8 @@ const client = new OCWClient() as OCWClient & {
     offered_by?: string;
     offset?: number;
     limit?: number;
-  }) => Promise<{ data?: any; error?: any }>;
-  getCourseById: (id: number) => Promise<{ data?: any; error?: any }>;
+  }) => Promise<ApiResponse<ApiCoursesResponse>>;
+  getCourseById: (id: number) => Promise<ApiResponse<ApiCourse>>;
 };
 
 /**
@@ -84,7 +103,7 @@ export async function searchCourses(query: string): Promise<CourseInfo[]> {
   try {
     // Note: ocw-sdk doesn't have a search method in the convenience API,
     // so we'll use the raw client to access the search endpoint
-    const response: any = await client.raw.GET('/api/v0/courses/', {
+    const response = await client.raw.GET('/api/v0/courses/', {
       params: {
         query: {
           q: query,
@@ -92,7 +111,7 @@ export async function searchCourses(query: string): Promise<CourseInfo[]> {
           limit: 100,
         },
       },
-    });
+    }) as ApiResponse<ApiCoursesResponse>;
 
     if (response.error) {
       throw new Error(`API error: ${JSON.stringify(response.error)}`);
@@ -102,7 +121,7 @@ export async function searchCourses(query: string): Promise<CourseInfo[]> {
       return [];
     }
 
-    return response.data.results.map((course: any) => ({
+    return response.data.results.map((course: ApiCourse) => ({
       course_id: course.course_id || '',
       title: course.title || '',
       department: Array.isArray(course.department)

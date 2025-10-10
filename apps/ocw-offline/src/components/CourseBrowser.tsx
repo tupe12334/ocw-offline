@@ -57,7 +57,7 @@ export function CourseBrowser() {
 
   const checkAutoSync = async () => {
     try {
-      const result = await invoke<{ should_sync: boolean, metadata: any }>('check_and_auto_sync');
+      const result = await invoke<{ should_sync: boolean, metadata: unknown }>('check_and_auto_sync');
 
       if (result.should_sync) {
         // Auto-fetch in background (non-blocking)
