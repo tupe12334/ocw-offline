@@ -8,7 +8,7 @@ Implementation tasks for the course data caching feature. Tasks are ordered for 
 
 ## Task 1: Extend Database Schema
 
-**Status**: `[ ]`
+**Status**: `[x]`
 
 **Files**:
 - `apps/ocw-offline/src-tauri/src/db.rs`
@@ -105,7 +105,7 @@ Instructions:
 
 ## Task 2: Add Database Models and Operations
 
-**Status**: `[ ]`
+**Status**: `[x]`
 
 **Files**:
 - `apps/ocw-offline/src-tauri/src/db.rs`
@@ -203,7 +203,7 @@ Instructions:
 
 ## Task 3: Implement Backend Tauri Commands
 
-**Status**: `[ ]`
+**Status**: `[x]`
 
 **Files**:
 - `apps/ocw-offline/src-tauri/src/lib.rs`
