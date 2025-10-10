@@ -1,0 +1,14 @@
+{
+  "filePath": ".spec-workflow/specs/download-control/design.md",
+  "currentVersion": 1,
+  "snapshots": [
+    {
+      "version": 1,
+      "filename": "snapshot-001.json",
+      "timestamp": "2025-10-10T19:22:57.372Z",
+      "trigger": "initial",
+      "approvalId": "approval_1760124177284_duoez2zyr",
+      "approvalTitle": "Design: Download Pause/Stop/Resume Control"
+    }
+  ]
+}
