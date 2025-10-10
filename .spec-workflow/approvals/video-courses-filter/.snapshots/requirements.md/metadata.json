@@ -1,0 +1,14 @@
+{
+  "filePath": ".spec-workflow/specs/video-courses-filter/requirements.md",
+  "currentVersion": 1,
+  "snapshots": [
+    {
+      "version": 1,
+      "filename": "snapshot-001.json",
+      "timestamp": "2025-10-10T21:32:00.928Z",
+      "trigger": "initial",
+      "approvalId": "approval_1760131920904_4b6doxzhw",
+      "approvalTitle": "Requirements document for video-courses-filter"
+    }
+  ]
+}
