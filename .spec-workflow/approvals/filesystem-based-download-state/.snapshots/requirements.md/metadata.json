@@ -1,0 +1,14 @@
+{
+  "filePath": ".spec-workflow/specs/filesystem-based-download-state/requirements.md",
+  "currentVersion": 1,
+  "snapshots": [
+    {
+      "version": 1,
+      "filename": "snapshot-001.json",
+      "timestamp": "2025-10-10T20:36:11.122Z",
+      "trigger": "initial",
+      "approvalId": "approval_1760128571114_ueo5j4hme",
+      "approvalTitle": "Requirements: Filesystem-Based Download State Detection"
+    }
+  ]
+}
