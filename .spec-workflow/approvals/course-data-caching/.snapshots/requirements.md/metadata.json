@@ -1,0 +1,14 @@
+{
+  "filePath": ".spec-workflow/specs/course-data-caching/requirements.md",
+  "currentVersion": 1,
+  "snapshots": [
+    {
+      "version": 1,
+      "filename": "snapshot-001.json",
+      "timestamp": "2025-10-10T04:59:02.527Z",
+      "trigger": "initial",
+      "approvalId": "approval_1760072342525_bg0qhullk",
+      "approvalTitle": "Requirements - Course Data Caching"
+    }
+  ]
+}
