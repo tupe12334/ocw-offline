@@ -1,0 +1,14 @@
+{
+  "filePath": ".spec-workflow/specs/course-data-caching/tasks.md",
+  "currentVersion": 1,
+  "snapshots": [
+    {
+      "version": 1,
+      "filename": "snapshot-001.json",
+      "timestamp": "2025-10-10T05:10:50.908Z",
+      "trigger": "initial",
+      "approvalId": "approval_1760073050906_if0m9ef8e",
+      "approvalTitle": "Tasks - Implementation Breakdown"
+    }
+  ]
+}
