@@ -29,50 +29,32 @@ export function Settings() {
   };
 
   return (
-    <div style={{ padding: '20px', color: 'var(--text-primary)' }}>
-      <h2 style={{ color: 'var(--text-primary)' }}>Settings</h2>
+    <div className="settings-container">
+      <h2 className="settings-title">Settings</h2>
 
-      <div style={{
-        marginBottom: '20px',
-        padding: '15px',
-        backgroundColor: 'var(--bg-tertiary)',
-        borderRadius: '8px',
-        border: '1px solid var(--border-color)',
-      }}>
-        <h3 style={{ color: 'var(--text-primary)' }}>Storage Location</h3>
-        <p style={{ color: 'var(--text-secondary)' }}>{storagePath || 'Not set'}</p>
+      <div className="settings-section">
+        <h3 className="settings-section-title">Storage Location</h3>
+        <p className="settings-section-text">{storagePath || 'Not set'}</p>
       </div>
 
-      <div style={{
-        marginBottom: '20px',
-        padding: '15px',
-        backgroundColor: 'var(--bg-tertiary)',
-        borderRadius: '8px',
-        border: '1px solid var(--border-color)',
-      }}>
-        <h3 style={{ color: 'var(--text-primary)' }}>Database</h3>
-        <button onClick={initializeApp}>Initialize Database</button>
+      <div className="settings-section">
+        <h3 className="settings-section-title">Database</h3>
+        <button className="action-buttons-row" onClick={initializeApp}>Initialize Database</button>
         {initMessage && (
-          <p style={{
-            marginTop: '10px',
-            color: initMessage.includes('Error') ? '#f44336' : '#4caf50',
-          }}>
+          <p className={`settings-message ${
+            initMessage.includes('Error') ? 'settings-message-error' : 'settings-message-success'
+          }`}>
             {initMessage}
           </p>
         )}
       </div>
 
-      <div style={{
-        padding: '15px',
-        backgroundColor: 'var(--bg-tertiary)',
-        borderRadius: '8px',
-        border: '1px solid var(--border-color)',
-      }}>
-        <h3 style={{ color: 'var(--text-primary)' }}>About</h3>
-        <p style={{ color: 'var(--text-secondary)' }}>
+      <div className="settings-section">
+        <h3 className="settings-section-title">About</h3>
+        <p className="settings-section-text">
           MIT OCW Offline - Desktop application for offline access to MIT OpenCourseWare
         </p>
-        <p style={{ color: 'var(--text-secondary)' }}>Built with Tauri + React</p>
+        <p className="settings-section-text">Built with Tauri + React</p>
       </div>
     </div>
   );

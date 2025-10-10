@@ -219,17 +219,17 @@ export function CourseBrowser() {
   });
 
   return (
-    <div style={{ padding: '20px' }}>
-      <h2>MIT OpenCourseWare - Course Browser</h2>
+    <div className="course-browser-container">
+      <h2 className="course-browser-title">MIT OpenCourseWare - Course Browser</h2>
 
       <CacheIndicator />
 
-      <div style={{ marginBottom: '20px', marginTop: '20px', display: 'flex', gap: '20px', alignItems: 'center' }}>
+      <div className="action-buttons-row">
         <button onClick={handleManualRefresh} disabled={loading}>
           {loading ? 'Refreshing...' : '🔄 Refresh Courses'}
         </button>
 
-        <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer' }}>
+        <label className="action-buttons-row">
           <input
             type="checkbox"
             checked={includeVideos}
@@ -240,35 +240,23 @@ export function CourseBrowser() {
       </div>
 
       {error && (
-        <div style={{ color: 'red', marginBottom: '20px' }}>
+        <div className="error-container">
           Error: {error}
         </div>
       )}
 
-      <div style={{ marginBottom: '20px', display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
+      <div className="search-filters-row">
         <input
+          className="search-input"
           type="text"
           placeholder="Search courses..."
           value={filter.search}
           onChange={(e) => setFilter({ ...filter, search: e.target.value })}
-          style={{
-            flex: 1,
-            minWidth: '200px',
-            padding: '8px',
-            backgroundColor: 'var(--button-bg)',
-            color: 'var(--button-text)',
-            border: '1px solid var(--border-color)',
-          }}
         />
         <select
+          className="filter-select"
           value={filter.level}
           onChange={(e) => setFilter({ ...filter, level: e.target.value })}
-          style={{
-            padding: '8px',
-            backgroundColor: 'var(--button-bg)',
-            color: 'var(--button-text)',
-            border: '1px solid var(--border-color)',
-          }}
         >
           <option value="">All Levels</option>
           <option value="Undergraduate">Undergraduate</option>
@@ -276,18 +264,13 @@ export function CourseBrowser() {
           <option value="Non-Credit">Non-Credit</option>
         </select>
         <input
+          className="filter-select"
           type="text"
           placeholder="Department..."
           value={filter.department}
           onChange={(e) => setFilter({ ...filter, department: e.target.value })}
-          style={{
-            padding: '8px',
-            backgroundColor: 'var(--button-bg)',
-            color: 'var(--button-text)',
-            border: '1px solid var(--border-color)',
-          }}
         />
-        <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', whiteSpace: 'nowrap' }}>
+        <label className="action-buttons-row">
           <input
             type="checkbox"
             checked={filter.showOnlyDownloaded}
@@ -297,7 +280,7 @@ export function CourseBrowser() {
         </label>
       </div>
 
-      <div style={{ display: 'grid', gap: '15px' }}>
+      <div className="course-list">
         {filteredCourses.length === 0 && !loading && (
           <p>
             {filter.showOnlyDownloaded
@@ -317,68 +300,52 @@ export function CourseBrowser() {
           return (
             <div
               key={course.course_id}
-              style={{
-                border: '1px solid var(--border-color)',
-                borderRadius: '8px',
-                padding: '15px',
-                backgroundColor: 'var(--bg-tertiary)',
-                color: 'var(--text-primary)',
-              }}
+              className="course-card"
             >
-              <h3 style={{ color: 'var(--text-primary)' }}>{course.title}</h3>
-              <p><strong>Course ID:</strong> {course.course_id}</p>
-              <p><strong>Department:</strong> {course.department}</p>
-              <p><strong>Level:</strong> {course.level}</p>
-              {course.description && <p>{course.description}</p>}
+              <h3 className="course-card-title">{course.title}</h3>
+              <p className="course-card-info-row"><strong>Course ID:</strong> {course.course_id}</p>
+              <p className="course-card-info-row"><strong>Department:</strong> {course.department}</p>
+              <p className="course-card-info-row"><strong>Level:</strong> {course.level}</p>
+              {course.description && <p className="course-card-description">{course.description}</p>}
 
               {/* Download state indicator */}
               {downloadState && (
-                <div style={{
-                  marginTop: '10px',
-                  padding: '10px',
-                  backgroundColor: downloadState.status === 'active' ? 'var(--bg-secondary)' :
-                                  downloadState.status === 'paused' ? '#404040' :
-                                  'var(--bg-secondary)',
-                  borderRadius: '4px',
-                  border: `2px solid ${
-                    downloadState.status === 'active' ? '#4CAF50' :
-                    downloadState.status === 'paused' ? '#FFA726' :
-                    downloadState.status === 'failed' ? '#F44336' :
-                    'var(--border-color)'
-                  }`
-                }}>
-                  <p><strong>📦 Download Status: </strong>
-                    <span style={{
-                      textTransform: 'capitalize',
-                      fontWeight: 'bold',
-                      color: downloadState.status === 'active' ? '#4CAF50' :
-                             downloadState.status === 'paused' ? '#FFA726' :
-                             downloadState.status === 'failed' ? '#F44336' :
-                             'inherit'
-                    }}>
+                <div className={`download-state-container ${
+                  downloadState.status === 'active' ? 'download-state-active' :
+                  downloadState.status === 'paused' ? 'download-state-paused' :
+                  downloadState.status === 'failed' ? 'download-state-failed' :
+                  ''
+                }`}>
+                  <p className="course-card-info-row"><strong>📦 Download Status: </strong>
+                    <span className={`download-status-text ${
+                      downloadState.status === 'active' ? 'download-status-active' :
+                      downloadState.status === 'paused' ? 'download-status-paused' :
+                      downloadState.status === 'failed' ? 'download-status-failed' :
+                      ''
+                    }`}>
                       {downloadState.status}
                     </span>
                   </p>
 
                   {downloadState.status === 'paused' && downloadState.paused_at && (
-                    <p style={{ fontSize: '0.9em', marginTop: '5px' }}>
+                    <p className="download-paused-info">
                       ⏸️ Paused {formatTimeSince(downloadState.paused_at)}
                     </p>
                   )}
 
                   {(downloadState.status === 'active' || downloadState.status === 'paused') && (
-                    <div style={{ marginTop: '8px', fontSize: '0.9em' }}>
-                      <p>
+                    <div className="download-progress-info">
+                      <p className="course-card-info-row">
                         📄 Files: {downloadState.completed_files}/{downloadState.total_files}
                         {downloadState.total_files > 0 && (
-                          <span> ({Math.round(downloadState.completed_files / downloadState.total_files * 100)}%)</span>
+                          <span className="download-progress-percentage"> ({Math.round(downloadState.completed_files / downloadState.total_files * 100)}%)</span>
                         )}
                       </p>
                       {downloadState.include_videos && (
-                        <p>
+                        <p className="course-card-info-row">
                           📹 Videos: {downloadState.completed_videos}/{downloadState.total_videos}
                           {downloadState.total_videos > 0 && (
-                            <span> ({Math.round(downloadState.completed_videos / downloadState.total_videos * 100)}%)</span>
+                            <span className="download-progress-percentage"> ({Math.round(downloadState.completed_videos / downloadState.total_videos * 100)}%)</span>
                           )}
                         </p>
                       )}
@@ -389,45 +356,34 @@ export function CourseBrowser() {
 
               {/* Video download progress */}
               {isDownloadingVideos && (
-                <div style={{
-                  marginTop: '10px',
-                  padding: '10px',
-                  backgroundColor: 'var(--bg-secondary)',
-                  borderRadius: '4px'
-                }}>
-                  <p><strong>📹 Downloading videos...</strong></p>
+                <div className="download-progress-container">
+                  <p className="course-card-info-row"><strong>📹 Downloading videos...</strong></p>
                   {progress && (
-                    <p style={{ fontSize: '0.9em' }}>
+                    <p className="download-progress-status">
                       Video {progress.current_video}/{progress.total_videos}: {progress.title}
                       {progress.total_bytes && (
-                        <span> - {progress.percentage.toFixed(1)}%</span>
+                        <span className="download-progress-percentage"> - {progress.percentage.toFixed(1)}%</span>
                       )}
                     </p>
                   )}
                 </div>
               )}
 
-              <div style={{ marginTop: '10px', display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+              <div className="course-card-actions">
                 {/* Show pause/resume/stop buttons based on download state */}
                 {downloadState && downloadState.status === 'active' && (
                   <>
                     <button
+                      className="btn-pause"
                       onClick={() => handlePause(course.id)}
                       disabled={isActionDisabled}
-                      style={{
-                        backgroundColor: '#FFA726',
-                        color: 'white',
-                      }}
                     >
                       ⏸️ Pause
                     </button>
                     <button
+                      className="btn-stop"
                       onClick={() => handleStop(course.id, false)}
                       disabled={isActionDisabled}
-                      style={{
-                        backgroundColor: '#F44336',
-                        color: 'white',
-                      }}
                     >
                       ⏹️ Stop
                     </button>
@@ -437,32 +393,23 @@ export function CourseBrowser() {
                 {downloadState && downloadState.status === 'paused' && (
                   <>
                     <button
+                      className="btn-resume"
                       onClick={() => handleResume(course.id)}
                       disabled={isActionDisabled}
-                      style={{
-                        backgroundColor: '#4CAF50',
-                        color: 'white',
-                      }}
                     >
                       ▶️ Resume
                     </button>
                     <button
+                      className="btn-stop-keep"
                       onClick={() => handleStop(course.id, false)}
                       disabled={isActionDisabled}
-                      style={{
-                        backgroundColor: '#757575',
-                        color: 'white',
-                      }}
                     >
                       ⏹️ Stop (Keep Files)
                     </button>
                     <button
+                      className="btn-stop-delete"
                       onClick={() => handleStop(course.id, true)}
                       disabled={isActionDisabled}
-                      style={{
-                        backgroundColor: '#F44336',
-                        color: 'white',
-                      }}
                     >
                       🗑️ Stop & Delete
                     </button>
@@ -480,10 +427,10 @@ export function CourseBrowser() {
                 )}
 
                 <a
+                  className="course-link"
                   href={course.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  style={{ color: 'var(--link-color)', alignSelf: 'center' }}
                 >
                   View on MIT OCW
                 </a>

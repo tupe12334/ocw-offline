@@ -23,36 +23,33 @@ export function DownloadManager() {
   };
 
   return (
-    <div style={{ padding: '20px', color: 'var(--text-primary)' }}>
-      <h2 style={{ color: 'var(--text-primary)' }}>Downloaded Courses</h2>
+    <div className="download-manager-container">
+      <h2 className="download-manager-title">Downloaded Courses</h2>
 
-      <button onClick={loadDownloads} disabled={loading}>
+      <button className="action-buttons-row" onClick={loadDownloads} disabled={loading}>
         {loading ? 'Loading...' : 'Refresh'}
       </button>
 
-      <div style={{ marginTop: '20px' }}>
+      <div className="download-list">
         {downloads.length === 0 ? (
-          <p style={{ color: 'var(--text-secondary)' }}>No downloaded courses yet.</p>
+          <p className="no-downloads-message">No downloaded courses yet.</p>
         ) : (
-          <div style={{ display: 'grid', gap: '15px' }}>
+          <div className="course-list">
             {downloads.map((course) => (
               <div
                 key={course.id}
+                className="course-card"
                 style={{
-                  border: '1px solid var(--border-color)',
-                  borderRadius: '8px',
-                  padding: '15px',
                   backgroundColor: course.downloaded ? 'var(--bg-success)' : 'var(--bg-warning)',
-                  color: 'var(--text-primary)',
                 }}
               >
-                <h3 style={{ color: 'var(--text-primary)' }}>{course.title}</h3>
-                <p><strong>Course ID:</strong> {course.course_id}</p>
-                <p><strong>Department:</strong> {course.department}</p>
-                <p><strong>Status:</strong> {course.downloaded ? '✓ Downloaded' : '⏳ Pending'}</p>
+                <h3 className="course-card-title">{course.title}</h3>
+                <p className="course-card-info-row"><strong className="course-card-label">Course ID:</strong> {course.course_id}</p>
+                <p className="course-card-info-row"><strong className="course-card-label">Department:</strong> {course.department}</p>
+                <p className="course-card-info-row"><strong className="course-card-label">Status:</strong> {course.downloaded ? '✓ Downloaded' : '⏳ Pending'}</p>
                 {course.download_path && (
-                  <p style={{ fontSize: '0.9em', color: 'var(--text-secondary)' }}>
-                    <strong>Location:</strong> {course.download_path}
+                  <p className="download-item-path">
+                    <strong className="course-card-label">Location:</strong> {course.download_path}
                   </p>
                 )}
               </div>

@@ -540,6 +540,40 @@ button {
   font-weight: bold;
 }
 
+.cache-status-container {
+  padding: 10px;
+  background-color: var(--bg-secondary);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.cache-status-fresh {
+  border-left: 4px solid #4ade80;
+}
+
+.cache-status-stale {
+  border-left: 4px solid #fbbf24;
+}
+
+.cache-status-very-stale {
+  border-left: 4px solid #ef4444;
+}
+
+.cache-status-info {
+  display: flex;
+  flex-direction: column;
+}
+
+.cache-status-error {
+  color: #ef4444;
+}
+
+.cache-no-data {
+  padding: 10px;
+  background-color: var(--bg-secondary);
+}
+
 /* Download state styles */
 .download-state-container {
   margin-top: 10px;
@@ -618,4 +652,42 @@ button {
 .course-link {
   color: var(--link-color);
   align-self: center;
+}
+
+/* Settings styles */
+.settings-container {
+  padding: 20px;
+  color: var(--text-primary);
+}
+
+.settings-title {
+  color: var(--text-primary);
+}
+
+.settings-section {
+  margin-bottom: 20px;
+  padding: 15px;
+  background-color: var(--bg-tertiary);
+  border-radius: 8px;
+  border: 1px solid var(--border-color);
+}
+
+.settings-section-title {
+  color: var(--text-primary);
+}
+
+.settings-section-text {
+  color: var(--text-secondary);
+}
+
+.settings-message {
+  margin-top: 10px;
+}
+
+.settings-message-success {
+  color: #4caf50;
+}
+
+.settings-message-error {
+  color: #f44336;
 }
