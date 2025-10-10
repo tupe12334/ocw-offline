@@ -1,0 +1,14 @@
+{
+  "filePath": ".spec-workflow/specs/course-data-caching/design.md",
+  "currentVersion": 1,
+  "snapshots": [
+    {
+      "version": 1,
+      "filename": "snapshot-001.json",
+      "timestamp": "2025-10-10T05:03:03.762Z",
+      "trigger": "initial",
+      "approvalId": "approval_1760072583760_hvyyaz8v2",
+      "approvalTitle": "Design - Course Data Caching Architecture"
+    }
+  ]
+}
