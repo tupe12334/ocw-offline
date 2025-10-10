@@ -830,10 +830,11 @@ mod tests {
         ];
         insert_videos(&pool, course_id, &videos).await.unwrap();
 
-        // Update download status
+        // Update download status (deprecated function - only updates metadata now)
         let file_path = std::path::Path::new("/videos/lecture-1.mp4");
         let file_size = 1024 * 1024 * 50; // 50 MB
 
+        #[allow(deprecated)]
         update_video_download_status(
             &pool,
             course_id,
@@ -842,12 +843,14 @@ mod tests {
             file_size
         ).await.unwrap();
 
-        // Verify update
+        // Verify metadata update (file_path and size_bytes)
+        // Note: downloaded field is NOT updated by deprecated function (remains false)
         let retrieved = get_course_videos(&pool, course_id).await.unwrap();
         assert_eq!(retrieved.len(), 1);
-        assert_eq!(retrieved[0].downloaded, true);
         assert_eq!(retrieved[0].file_path, Some("/videos/lecture-1.mp4".to_string()));
         assert_eq!(retrieved[0].size_bytes, Some(file_size as i64));
+        // downloaded field should still be false since deprecated function doesn't update it
+        assert_eq!(retrieved[0].downloaded, false);
     }
 
     #[tokio::test]

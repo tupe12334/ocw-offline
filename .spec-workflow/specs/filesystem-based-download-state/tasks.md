@@ -719,7 +719,7 @@ Instructions:
 
 ## Task 7: Add Integration Tests
 
-**Status**: `[ ]`
+**Status**: `[x]`
 
 **Files**:
 - `apps/ocw-offline/src-tauri/src/lib.rs` (add test module)
@@ -736,11 +736,11 @@ Add integration tests that verify the complete flow: database query → filesyst
 6. Use in-memory database for tests
 
 **Acceptance Criteria**:
-- [ ] At least 3 integration tests implemented
-- [ ] Tests verify filesystem state detection works end-to-end
-- [ ] Tests use temporary directories and in-memory database
-- [ ] All tests pass with `cargo test`
-- [ ] Tests are isolated and don't interfere with each other
+- [x] At least 3 integration tests implemented (6 tests added)
+- [x] Tests verify filesystem state detection works end-to-end
+- [x] Tests use temporary directories and in-memory database
+- [x] All tests pass with `cargo test` (50/50 tests passed)
+- [x] Tests are isolated and don't interfere with each other
 
 **Priority**: P1 (High)
 

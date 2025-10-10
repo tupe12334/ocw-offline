@@ -479,3 +479,277 @@ pub fn run() {
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use tempfile::TempDir;
+
+    /// Helper function to setup test environment with database and storage
+    async fn setup_test_env() -> (sqlx::SqlitePool, TempDir) {
+        let temp_dir = TempDir::new().unwrap();
+        let storage_path = temp_dir.path();
+
+        // Create database
+        let db_path = storage_path.join("test.db");
+        let pool = db::init_db(db_path.to_str().unwrap()).await.unwrap();
+
+        (pool, temp_dir)
+    }
+
+    #[tokio::test]
+    async fn test_filesystem_state_detection_courses_with_files() {
+        let (pool, temp_dir) = setup_test_env().await;
+        let storage_path = temp_dir.path().to_path_buf();
+        let courses_dir = storage_path.join("courses");
+        fs::create_dir_all(&courses_dir).unwrap();
+
+        // Insert test courses into database
+        let courses = vec![
+            db::CourseInfo {
+                course_id: "6-001".to_string(),
+                title: "Introduction to CS".to_string(),
+                department: "EECS".to_string(),
+                level: "Undergraduate".to_string(),
+                url: "https://ocw.mit.edu/courses/6-001/".to_string(),
+                description: Some("Test course".to_string()),
+            },
+            db::CourseInfo {
+                course_id: "6-002".to_string(),
+                title: "Advanced CS".to_string(),
+                department: "EECS".to_string(),
+                level: "Graduate".to_string(),
+                url: "https://ocw.mit.edu/courses/6-002/".to_string(),
+                description: None,
+            },
+        ];
+        db::upsert_courses(&pool, &courses).await.unwrap();
+
+        // Create ZIP file for first course (simulate download)
+        fs::write(courses_dir.join("6-001.zip"), b"fake zip content").unwrap();
+
+        // Query courses and compute filesystem state
+        let mut courses = db::get_all_courses(&pool).await.unwrap();
+
+        for course in &mut courses {
+            let slug = course.url.trim_end_matches('/').split('/').last().unwrap_or("unknown");
+            course.downloaded = download_state::is_course_downloaded_fs(&storage_path, slug);
+        }
+
+        // Verify results
+        assert_eq!(courses.len(), 2);
+
+        // First course should show as downloaded (file exists)
+        let course_1 = courses.iter().find(|c| c.course_id == "6-001").unwrap();
+        assert!(course_1.downloaded, "Course 6-001 should show as downloaded");
+
+        // Second course should show as NOT downloaded (file doesn't exist)
+        let course_2 = courses.iter().find(|c| c.course_id == "6-002").unwrap();
+        assert!(!course_2.downloaded, "Course 6-002 should show as NOT downloaded");
+    }
+
+    #[tokio::test]
+    async fn test_course_without_file_shows_not_downloaded() {
+        let (pool, temp_dir) = setup_test_env().await;
+        let storage_path = temp_dir.path().to_path_buf();
+
+        // Insert course but don't create file
+        let courses = vec![db::CourseInfo {
+            course_id: "6-003".to_string(),
+            title: "Test Course".to_string(),
+            department: "EECS".to_string(),
+            level: "Undergraduate".to_string(),
+            url: "https://ocw.mit.edu/courses/6-003/".to_string(),
+            description: None,
+        }];
+        db::upsert_courses(&pool, &courses).await.unwrap();
+
+        // Query and compute state
+        let mut courses = db::get_all_courses(&pool).await.unwrap();
+        for course in &mut courses {
+            let slug = course.url.trim_end_matches('/').split('/').last().unwrap_or("unknown");
+            course.downloaded = download_state::is_course_downloaded_fs(&storage_path, slug);
+        }
+
+        // Verify course shows as not downloaded
+        assert_eq!(courses.len(), 1);
+        assert!(!courses[0].downloaded, "Course should show as NOT downloaded when file doesn't exist");
+    }
+
+    #[tokio::test]
+    async fn test_manually_deleted_file_shows_not_downloaded() {
+        let (pool, temp_dir) = setup_test_env().await;
+        let storage_path = temp_dir.path().to_path_buf();
+        let courses_dir = storage_path.join("courses");
+        fs::create_dir_all(&courses_dir).unwrap();
+
+        // Insert course
+        let courses = vec![db::CourseInfo {
+            course_id: "6-004".to_string(),
+            title: "Test Course".to_string(),
+            department: "EECS".to_string(),
+            level: "Undergraduate".to_string(),
+            url: "https://ocw.mit.edu/courses/6-004/".to_string(),
+            description: None,
+        }];
+        db::upsert_courses(&pool, &courses).await.unwrap();
+
+        // Create ZIP file
+        let zip_path = courses_dir.join("6-004.zip");
+        fs::write(&zip_path, b"fake zip content").unwrap();
+
+        // First check - should show as downloaded
+        let downloaded1 = download_state::is_course_downloaded_fs(&storage_path, "6-004");
+        assert!(downloaded1, "Course should initially show as downloaded");
+
+        // Manually delete the file (simulating user deletion)
+        fs::remove_file(&zip_path).unwrap();
+
+        // Second check - should show as NOT downloaded (self-healing)
+        let downloaded2 = download_state::is_course_downloaded_fs(&storage_path, "6-004");
+        assert!(!downloaded2, "Course should show as NOT downloaded after file deletion");
+    }
+
+    #[tokio::test]
+    async fn test_video_filesystem_state_detection() {
+        let (pool, temp_dir) = setup_test_env().await;
+        let storage_path = temp_dir.path().to_path_buf();
+        let video_dir = storage_path.join("courses").join("6-001").join("videos");
+        fs::create_dir_all(&video_dir).unwrap();
+
+        // Insert course
+        let courses = vec![db::CourseInfo {
+            course_id: "6-001".to_string(),
+            title: "Test Course".to_string(),
+            department: "EECS".to_string(),
+            level: "Undergraduate".to_string(),
+            url: "https://ocw.mit.edu/courses/6-001/".to_string(),
+            description: None,
+        }];
+        db::upsert_courses(&pool, &courses).await.unwrap();
+        let course_id = db::get_all_courses(&pool).await.unwrap()[0].id;
+
+        // Insert videos with file_path set
+        let video1_path = video_dir.join("lecture-01.mp4");
+        let video2_path = video_dir.join("lecture-02.mp4");
+
+        sqlx::query(
+            r#"
+            INSERT INTO course_content (course_id, content_type, title, url, file_path, size_bytes)
+            VALUES (?, 'video', 'Lecture 1', 'https://youtube.com/watch?v=abc', ?, 1024)
+            "#,
+        )
+        .bind(course_id)
+        .bind(video1_path.to_str().unwrap())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        sqlx::query(
+            r#"
+            INSERT INTO course_content (course_id, content_type, title, url, file_path, size_bytes)
+            VALUES (?, 'video', 'Lecture 2', 'https://youtube.com/watch?v=def', ?, 1024)
+            "#,
+        )
+        .bind(course_id)
+        .bind(video2_path.to_str().unwrap())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        // Create only first video file
+        fs::write(&video1_path, b"fake video content").unwrap();
+
+        // Query videos and compute filesystem state
+        let mut videos = db::get_course_videos(&pool, course_id).await.unwrap();
+        for video in &mut videos {
+            if let Some(ref file_path) = video.file_path {
+                video.downloaded = download_state::is_video_downloaded_fs(std::path::Path::new(file_path));
+            } else {
+                video.downloaded = false;
+            }
+        }
+
+        // Verify results
+        assert_eq!(videos.len(), 2);
+
+        // First video should show as downloaded (file exists)
+        assert!(videos[0].downloaded, "Video 1 should show as downloaded");
+
+        // Second video should show as NOT downloaded (file doesn't exist)
+        assert!(!videos[1].downloaded, "Video 2 should show as NOT downloaded");
+    }
+
+    #[tokio::test]
+    async fn test_video_without_file_path_shows_not_downloaded() {
+        let (pool, temp_dir) = setup_test_env().await;
+        let storage_path = temp_dir.path().to_path_buf();
+
+        // Insert course
+        let courses = vec![db::CourseInfo {
+            course_id: "6-001".to_string(),
+            title: "Test Course".to_string(),
+            department: "EECS".to_string(),
+            level: "Undergraduate".to_string(),
+            url: "https://ocw.mit.edu/courses/6-001/".to_string(),
+            description: None,
+        }];
+        db::upsert_courses(&pool, &courses).await.unwrap();
+        let course_id = db::get_all_courses(&pool).await.unwrap()[0].id;
+
+        // Insert video WITHOUT file_path (not yet downloaded)
+        sqlx::query(
+            r#"
+            INSERT INTO course_content (course_id, content_type, title, url, file_path, size_bytes)
+            VALUES (?, 'video', 'Lecture 1', 'https://youtube.com/watch?v=abc', NULL, NULL)
+            "#,
+        )
+        .bind(course_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        // Query and compute state
+        let mut videos = db::get_course_videos(&pool, course_id).await.unwrap();
+        for video in &mut videos {
+            if let Some(ref file_path) = video.file_path {
+                video.downloaded = download_state::is_video_downloaded_fs(std::path::Path::new(file_path));
+            } else {
+                video.downloaded = false;
+            }
+        }
+
+        // Verify video shows as not downloaded
+        assert_eq!(videos.len(), 1);
+        assert!(!videos[0].downloaded, "Video without file_path should show as NOT downloaded");
+    }
+
+    #[tokio::test]
+    async fn test_zero_byte_file_shows_not_downloaded() {
+        let (pool, temp_dir) = setup_test_env().await;
+        let storage_path = temp_dir.path().to_path_buf();
+        let courses_dir = storage_path.join("courses");
+        fs::create_dir_all(&courses_dir).unwrap();
+
+        // Insert course
+        let courses = vec![db::CourseInfo {
+            course_id: "6-005".to_string(),
+            title: "Test Course".to_string(),
+            department: "EECS".to_string(),
+            level: "Undergraduate".to_string(),
+            url: "https://ocw.mit.edu/courses/6-005/".to_string(),
+            description: None,
+        }];
+        db::upsert_courses(&pool, &courses).await.unwrap();
+
+        // Create zero-byte file (failed download)
+        fs::write(courses_dir.join("6-005.zip"), b"").unwrap();
+
+        // Check filesystem state
+        let downloaded = download_state::is_course_downloaded_fs(&storage_path, "6-005");
+
+        // Verify course shows as not downloaded (zero-byte file detection)
+        assert!(!downloaded, "Course with zero-byte file should show as NOT downloaded");
+    }
+}

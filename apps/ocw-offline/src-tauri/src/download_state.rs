@@ -1,3 +1,40 @@
+//! Download State Management and Filesystem-Based Detection
+//!
+//! This module provides two primary functions:
+//! 1. **Download Progress Tracking**: Save/restore/manage download state during active downloads
+//! 2. **Filesystem-Based State Detection**: Determine if content is downloaded by checking filesystem
+//!
+//! ## Filesystem-Based Download Detection
+//!
+//! The application uses filesystem existence as the single source of truth for download state,
+//! rather than relying on database boolean flags. This approach provides several benefits:
+//!
+//! - **Self-Healing**: Automatically detects manual file additions/deletions
+//! - **No Desynchronization**: Filesystem and "state" are one and the same
+//! - **Simplicity**: Direct file checks are faster and more reliable than database queries
+//! - **Backward Compatible**: Database `downloaded` fields remain but are ignored
+//!
+//! ## Design Philosophy
+//!
+//! If a file exists on disk (with size > 0), the content is downloaded. If not, it isn't.
+//! This removes the need for complex state synchronization and prevents bugs where the
+//! database says "downloaded" but the file is missing, or vice versa.
+//!
+//! ## Usage
+//!
+//! ```rust,ignore
+//! use std::path::Path;
+//! use crate::download_state::{is_course_downloaded_fs, is_video_downloaded_fs};
+//!
+//! // Check if a course is downloaded
+//! let storage_path = Path::new("/home/user/.ocw-offline");
+//! let is_downloaded = is_course_downloaded_fs(storage_path, "6-001-fall-2023");
+//!
+//! // Check if a video is downloaded
+//! let video_path = Path::new("/home/user/.ocw-offline/courses/6-001/videos/lecture-01.mp4");
+//! let is_downloaded = is_video_downloaded_fs(video_path);
+//! ```
+
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
