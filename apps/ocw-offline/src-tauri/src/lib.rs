@@ -92,6 +92,7 @@ pub fn run() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_http::init())
         .manage(AppState {
             db_pool: Mutex::new(None),
             storage_path: Mutex::new(storage_path),
