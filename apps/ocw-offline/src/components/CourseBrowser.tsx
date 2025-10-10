@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { CourseInfo, VideoInfo, VideoDownloadProgress } from '../types';
+import { CourseInfo, VideoInfo, VideoDownloadProgress, DownloadState } from '../types';
 import { CacheIndicator } from './CacheIndicator';
 import { useCacheStatus } from '../hooks/useCacheStatus';
 import { fetchCourses as fetchCoursesFromSDK } from '../ocwClient';
@@ -17,11 +17,33 @@ export function CourseBrowser() {
   const [downloadingVideos, setDownloadingVideos] = useState<Record<string, boolean>>({});
   const [videoProgress, setVideoProgress] = useState<Record<string, VideoDownloadProgress | null>>({});
 
+  // Download control state
+  const [downloadStates, setDownloadStates] = useState<Record<number, DownloadState>>({});
+  const [actionInProgress, setActionInProgress] = useState<Record<number, boolean>>({});
+
   // Load cached courses on mount
   useEffect(() => {
     loadCachedCourses();
     checkAutoSync();
+    loadDownloadStates();
+
+    // Poll download states every 2 seconds
+    const interval = setInterval(loadDownloadStates, 2000);
+    return () => clearInterval(interval);
   }, []);
+
+  const loadDownloadStates = async () => {
+    try {
+      const states = await invoke<DownloadState[]>('get_download_states');
+      const statesMap: Record<number, DownloadState> = {};
+      states.forEach(state => {
+        statesMap[state.course_id] = state;
+      });
+      setDownloadStates(statesMap);
+    } catch (err) {
+      console.error('Failed to load download states:', err);
+    }
+  };
 
   const loadCachedCourses = async () => {
     try {
@@ -120,6 +142,66 @@ export function CourseBrowser() {
     }
   };
 
+  // Download control handlers
+  const handlePause = async (courseId: number) => {
+    setActionInProgress(prev => ({ ...prev, [courseId]: true }));
+    try {
+      await invoke('pause_download', { courseId });
+      await loadDownloadStates();
+    } catch (err) {
+      alert(`Failed to pause: ${String(err)}`);
+    } finally {
+      setActionInProgress(prev => ({ ...prev, [courseId]: false }));
+    }
+  };
+
+  const handleResume = async (courseId: number) => {
+    setActionInProgress(prev => ({ ...prev, [courseId]: true }));
+    try {
+      await invoke('resume_download', { courseId });
+      await loadDownloadStates();
+    } catch (err) {
+      alert(`Failed to resume: ${String(err)}`);
+    } finally {
+      setActionInProgress(prev => ({ ...prev, [courseId]: false }));
+    }
+  };
+
+  const handleStop = async (courseId: number, deleteFiles: boolean) => {
+    const confirmMessage = deleteFiles
+      ? 'Stop download and delete all partial files?'
+      : 'Stop download but keep partial files for later?';
+
+    if (!window.confirm(confirmMessage)) {
+      return;
+    }
+
+    setActionInProgress(prev => ({ ...prev, [courseId]: true }));
+    try {
+      await invoke('stop_download', { courseId, deleteFiles });
+      await loadDownloadStates();
+    } catch (err) {
+      alert(`Failed to stop: ${String(err)}`);
+    } finally {
+      setActionInProgress(prev => ({ ...prev, [courseId]: false }));
+    }
+  };
+
+  const formatTimeSince = (timestamp: string | null): string => {
+    if (!timestamp) return '';
+    const date = new Date(timestamp);
+    const now = new Date();
+    const diffMs = now.getTime() - date.getTime();
+    const diffMins = Math.floor(diffMs / 60000);
+    const diffHours = Math.floor(diffMins / 60);
+    const diffDays = Math.floor(diffHours / 24);
+
+    if (diffDays > 0) return `${diffDays} day${diffDays > 1 ? 's' : ''} ago`;
+    if (diffHours > 0) return `${diffHours} hour${diffHours > 1 ? 's' : ''} ago`;
+    if (diffMins > 0) return `${diffMins} minute${diffMins > 1 ? 's' : ''} ago`;
+    return 'just now';
+  };
+
   const filteredCourses = courses.filter(course => {
     const matchesLevel = !filter.level || course.level === filter.level;
     const matchesDept = !filter.department || course.department.includes(filter.department);
@@ -208,6 +290,10 @@ export function CourseBrowser() {
           const isDownloadingVideos = downloadingVideos[course.course_id];
           const progress = videoProgress[course.course_id];
 
+          // Get download state (use courseId 1 for now - TODO: map course_id to DB id)
+          const downloadState = downloadStates[1]; // Temporary: using hardcoded ID
+          const isActionDisabled = actionInProgress[1]; // Temporary: using hardcoded ID
+
           return (
             <div
               key={course.course_id}
@@ -224,6 +310,62 @@ export function CourseBrowser() {
               <p><strong>Department:</strong> {course.department}</p>
               <p><strong>Level:</strong> {course.level}</p>
               {course.description && <p>{course.description}</p>}
+
+              {/* Download state indicator */}
+              {downloadState && (
+                <div style={{
+                  marginTop: '10px',
+                  padding: '10px',
+                  backgroundColor: downloadState.status === 'active' ? 'var(--bg-secondary)' :
+                                  downloadState.status === 'paused' ? '#404040' :
+                                  'var(--bg-secondary)',
+                  borderRadius: '4px',
+                  border: `2px solid ${
+                    downloadState.status === 'active' ? '#4CAF50' :
+                    downloadState.status === 'paused' ? '#FFA726' :
+                    downloadState.status === 'failed' ? '#F44336' :
+                    'var(--border-color)'
+                  }`
+                }}>
+                  <p><strong>📦 Download Status: </strong>
+                    <span style={{
+                      textTransform: 'capitalize',
+                      fontWeight: 'bold',
+                      color: downloadState.status === 'active' ? '#4CAF50' :
+                             downloadState.status === 'paused' ? '#FFA726' :
+                             downloadState.status === 'failed' ? '#F44336' :
+                             'inherit'
+                    }}>
+                      {downloadState.status}
+                    </span>
+                  </p>
+
+                  {downloadState.status === 'paused' && downloadState.paused_at && (
+                    <p style={{ fontSize: '0.9em', marginTop: '5px' }}>
+                      ⏸️ Paused {formatTimeSince(downloadState.paused_at)}
+                    </p>
+                  )}
+
+                  {(downloadState.status === 'active' || downloadState.status === 'paused') && (
+                    <div style={{ marginTop: '8px', fontSize: '0.9em' }}>
+                      <p>
+                        📄 Files: {downloadState.completed_files}/{downloadState.total_files}
+                        {downloadState.total_files > 0 && (
+                          <span> ({Math.round(downloadState.completed_files / downloadState.total_files * 100)}%)</span>
+                        )}
+                      </p>
+                      {downloadState.include_videos && (
+                        <p>
+                          📹 Videos: {downloadState.completed_videos}/{downloadState.total_videos}
+                          {downloadState.total_videos > 0 && (
+                            <span> ({Math.round(downloadState.completed_videos / downloadState.total_videos * 100)}%)</span>
+                          )}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* Video download progress */}
               {isDownloadingVideos && (
@@ -245,18 +387,83 @@ export function CourseBrowser() {
                 </div>
               )}
 
-              <div style={{ marginTop: '10px', display: 'flex', gap: '10px' }}>
-                <button
-                  onClick={() => handleDownload(course.url, course.course_id)}
-                  disabled={isDownloadingVideos}
-                >
-                  {isDownloadingVideos ? 'Downloading Videos...' : 'Download Course'}
-                </button>
+              <div style={{ marginTop: '10px', display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                {/* Show pause/resume/stop buttons based on download state */}
+                {downloadState?.status === 'active' && (
+                  <>
+                    <button
+                      onClick={() => handlePause(1)} // TODO: use actual course DB ID
+                      disabled={isActionDisabled}
+                      style={{
+                        backgroundColor: '#FFA726',
+                        color: 'white',
+                      }}
+                    >
+                      ⏸️ Pause
+                    </button>
+                    <button
+                      onClick={() => handleStop(1, false)} // TODO: use actual course DB ID
+                      disabled={isActionDisabled}
+                      style={{
+                        backgroundColor: '#F44336',
+                        color: 'white',
+                      }}
+                    >
+                      ⏹️ Stop
+                    </button>
+                  </>
+                )}
+
+                {downloadState?.status === 'paused' && (
+                  <>
+                    <button
+                      onClick={() => handleResume(1)} // TODO: use actual course DB ID
+                      disabled={isActionDisabled}
+                      style={{
+                        backgroundColor: '#4CAF50',
+                        color: 'white',
+                      }}
+                    >
+                      ▶️ Resume
+                    </button>
+                    <button
+                      onClick={() => handleStop(1, false)} // TODO: use actual course DB ID
+                      disabled={isActionDisabled}
+                      style={{
+                        backgroundColor: '#757575',
+                        color: 'white',
+                      }}
+                    >
+                      ⏹️ Stop (Keep Files)
+                    </button>
+                    <button
+                      onClick={() => handleStop(1, true)} // TODO: use actual course DB ID
+                      disabled={isActionDisabled}
+                      style={{
+                        backgroundColor: '#F44336',
+                        color: 'white',
+                      }}
+                    >
+                      🗑️ Stop & Delete
+                    </button>
+                  </>
+                )}
+
+                {/* Show download button if no active download state */}
+                {(!downloadState || downloadState.status === 'completed' || downloadState.status === 'stopped' || downloadState.status === 'failed') && (
+                  <button
+                    onClick={() => handleDownload(course.url, course.course_id)}
+                    disabled={isDownloadingVideos}
+                  >
+                    {isDownloadingVideos ? 'Downloading Videos...' : 'Download Course'}
+                  </button>
+                )}
+
                 <a
                   href={course.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  style={{ color: 'var(--link-color)' }}
+                  style={{ color: 'var(--link-color)', alignSelf: 'center' }}
                 >
                   View on MIT OCW
                 </a>

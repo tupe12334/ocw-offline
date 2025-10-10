@@ -73,7 +73,7 @@ async fn test_full_video_download_flow() {
 
     println!("Testing video download: {}", video.title);
 
-    let (tx, mut rx) = tokio::sync::mpsc::channel(10);
+    let (tx, mut rx) = tokio::sync::mpsc::channel::<video_downloader::VideoDownloadProgress>(10);
 
     // Spawn progress listener
     let progress_task = tokio::spawn(async move {
@@ -262,7 +262,7 @@ async fn test_batch_video_download() {
 
     println!("Testing batch download of {} videos", videos.len());
 
-    let (tx, mut rx) = tokio::sync::mpsc::channel(100);
+    let (tx, mut rx) = tokio::sync::mpsc::channel::<video_downloader::VideoDownloadProgress>(100);
 
     // Spawn progress listener
     let progress_task = tokio::spawn(async move {

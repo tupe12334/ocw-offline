@@ -923,7 +923,7 @@ Instructions:
 
 ## Task 8: Add Integration and E2E Tests
 
-**Status**: `[-]`
+**Status**: `[x]`
 
 **Files**:
 - `apps/ocw-offline/src-tauri/tests/integration_video.rs` (new file)

@@ -1,9 +1,9 @@
-mod db;
+pub mod db;
 mod downloader;
 mod download_controller;
 mod download_state;
-mod video_scraper;
-mod video_downloader;
+pub mod video_scraper;
+pub mod video_downloader;
 
 use anyhow::Result;
 use std::path::PathBuf;
