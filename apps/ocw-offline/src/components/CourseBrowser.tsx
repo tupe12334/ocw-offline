@@ -225,17 +225,18 @@ export function CourseBrowser() {
       <CacheIndicator />
 
       <div className="action-buttons-row">
-        <button onClick={handleManualRefresh} disabled={loading}>
+        <button className="action-buttons-row" onClick={handleManualRefresh} disabled={loading}>
           {loading ? 'Refreshing...' : '🔄 Refresh Courses'}
         </button>
 
         <label className="action-buttons-row">
           <input
+            className="action-buttons-row"
             type="checkbox"
             checked={includeVideos}
             onChange={(e) => setIncludeVideos(e.target.checked)}
           />
-          <span>Include videos when downloading (uses rustube)</span>
+          <span className="action-buttons-row">Include videos when downloading (uses rustube)</span>
         </label>
       </div>
 
@@ -258,10 +259,10 @@ export function CourseBrowser() {
           value={filter.level}
           onChange={(e) => setFilter({ ...filter, level: e.target.value })}
         >
-          <option value="">All Levels</option>
-          <option value="Undergraduate">Undergraduate</option>
-          <option value="Graduate">Graduate</option>
-          <option value="Non-Credit">Non-Credit</option>
+          <option className="filter-select" value="">All Levels</option>
+          <option className="filter-select" value="Undergraduate">Undergraduate</option>
+          <option className="filter-select" value="Graduate">Graduate</option>
+          <option className="filter-select" value="Non-Credit">Non-Credit</option>
         </select>
         <input
           className="filter-select"
@@ -272,17 +273,18 @@ export function CourseBrowser() {
         />
         <label className="action-buttons-row">
           <input
+            className="action-buttons-row"
             type="checkbox"
             checked={filter.showOnlyDownloaded}
             onChange={(e) => setFilter({ ...filter, showOnlyDownloaded: e.target.checked })}
           />
-          <span>Show only downloaded</span>
+          <span className="action-buttons-row">Show only downloaded</span>
         </label>
       </div>
 
       <div className="course-list">
         {filteredCourses.length === 0 && !loading && (
-          <p>
+          <p className="no-downloads-message">
             {filter.showOnlyDownloaded
               ? 'No downloaded courses found. Download some courses to see them here.'
               : 'No courses found. Click "Refresh Courses" to load from MIT OCW.'}
@@ -303,9 +305,9 @@ export function CourseBrowser() {
               className="course-card"
             >
               <h3 className="course-card-title">{course.title}</h3>
-              <p className="course-card-info-row"><strong>Course ID:</strong> {course.course_id}</p>
-              <p className="course-card-info-row"><strong>Department:</strong> {course.department}</p>
-              <p className="course-card-info-row"><strong>Level:</strong> {course.level}</p>
+              <p className="course-card-info-row"><strong className="course-card-label">Course ID:</strong> {course.course_id}</p>
+              <p className="course-card-info-row"><strong className="course-card-label">Department:</strong> {course.department}</p>
+              <p className="course-card-info-row"><strong className="course-card-label">Level:</strong> {course.level}</p>
               {course.description && <p className="course-card-description">{course.description}</p>}
 
               {/* Download state indicator */}
@@ -316,7 +318,7 @@ export function CourseBrowser() {
                   downloadState.status === 'failed' ? 'download-state-failed' :
                   ''
                 }`}>
-                  <p className="course-card-info-row"><strong>📦 Download Status: </strong>
+                  <p className="course-card-info-row"><strong className="course-card-label">📦 Download Status: </strong>
                     <span className={`download-status-text ${
                       downloadState.status === 'active' ? 'download-status-active' :
                       downloadState.status === 'paused' ? 'download-status-paused' :
@@ -357,7 +359,7 @@ export function CourseBrowser() {
               {/* Video download progress */}
               {isDownloadingVideos && (
                 <div className="download-progress-container">
-                  <p className="course-card-info-row"><strong>📹 Downloading videos...</strong></p>
+                  <p className="course-card-info-row"><strong className="course-card-label">📹 Downloading videos...</strong></p>
                   {progress && (
                     <p className="download-progress-status">
                       Video {progress.current_video}/{progress.total_videos}: {progress.title}
@@ -419,6 +421,7 @@ export function CourseBrowser() {
                 {/* Show download button if no active download state */}
                 {(!downloadState || downloadState.status === 'completed' || downloadState.status === 'stopped' || downloadState.status === 'failed') && (
                   <button
+                    className="action-buttons-row"
                     onClick={() => handleDownload(course.url, course.course_id, course.id)}
                     disabled={isDownloadingVideos}
                   >
