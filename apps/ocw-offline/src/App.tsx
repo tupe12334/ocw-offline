@@ -30,7 +30,7 @@ function App() {
 
   if (initError) {
     return (
-      <div style={{ padding: '20px', color: 'red' }}>
+      <div className="error-container">
         Failed to initialize database: {initError}. Please restart the app.
       </div>
     );
@@ -38,110 +38,52 @@ function App() {
 
   if (!isInitialized) {
     return (
-      <div style={{ padding: '20px' }}>
+      <div className="loading-container">
         Initializing...
       </div>
     );
   }
 
   return (
-    <div style={{
-      minHeight: '100vh',
-      backgroundColor: 'var(--bg-primary)',
-      color: 'var(--text-primary)',
-    }}>
-      <header style={{
-        backgroundColor: 'var(--accent-primary)',
-        color: 'var(--text-inverse)',
-        padding: '20px',
-        boxShadow: '0 2px 4px var(--shadow)',
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-      }}>
-        <div>
-          <h1 style={{ margin: 0 }}>MIT OCW Offline</h1>
-          <p style={{ margin: '5px 0 0 0', opacity: 0.9 }}>
+    <div className="app-container">
+      <header className="app-header">
+        <div className="app-header-content">
+          <h1 className="app-title">MIT OCW Offline</h1>
+          <p className="app-subtitle">
             Offline access to MIT OpenCourseWare
           </p>
         </div>
         <button
+          className="theme-toggle-btn"
           onClick={toggleTheme}
-          style={{
-            backgroundColor: 'rgba(255, 255, 255, 0.2)',
-            color: 'var(--text-inverse)',
-            border: '1px solid rgba(255, 255, 255, 0.3)',
-            borderRadius: '8px',
-            padding: '10px 20px',
-            cursor: 'pointer',
-            fontSize: '1.2em',
-            transition: 'background-color 0.3s',
-          }}
           title={`Switch to ${theme === 'light' ? 'dark' : 'light'} mode`}
         >
           {theme === 'light' ? '🌙' : '☀️'}
         </button>
       </header>
 
-      <nav style={{
-        backgroundColor: 'var(--bg-secondary)',
-        borderBottom: '1px solid var(--border-light)',
-        padding: '0 20px',
-        display: 'flex',
-        gap: '5px',
-      }}>
+      <nav className="app-nav">
         <button
+          className={activeTab === 'browse' ? 'nav-tab-btn-active' : 'nav-tab-btn'}
           onClick={() => setActiveTab('browse')}
-          style={{
-            padding: '15px 25px',
-            border: 'none',
-            backgroundColor: activeTab === 'browse' ? 'var(--accent-primary)' : 'transparent',
-            color: activeTab === 'browse' ? 'var(--text-inverse)' : 'var(--text-secondary)',
-            cursor: 'pointer',
-            fontWeight: activeTab === 'browse' ? 'bold' : 'normal',
-            borderRadius: '4px 4px 0 0',
-            boxShadow: 'none',
-          }}
         >
           Browse Courses
         </button>
         <button
+          className={activeTab === 'downloads' ? 'nav-tab-btn-active' : 'nav-tab-btn'}
           onClick={() => setActiveTab('downloads')}
-          style={{
-            padding: '15px 25px',
-            border: 'none',
-            backgroundColor: activeTab === 'downloads' ? 'var(--accent-primary)' : 'transparent',
-            color: activeTab === 'downloads' ? 'var(--text-inverse)' : 'var(--text-secondary)',
-            cursor: 'pointer',
-            fontWeight: activeTab === 'downloads' ? 'bold' : 'normal',
-            borderRadius: '4px 4px 0 0',
-            boxShadow: 'none',
-          }}
         >
           My Downloads
         </button>
         <button
+          className={activeTab === 'settings' ? 'nav-tab-btn-active' : 'nav-tab-btn'}
           onClick={() => setActiveTab('settings')}
-          style={{
-            padding: '15px 25px',
-            border: 'none',
-            backgroundColor: activeTab === 'settings' ? 'var(--accent-primary)' : 'transparent',
-            color: activeTab === 'settings' ? 'var(--text-inverse)' : 'var(--text-secondary)',
-            cursor: 'pointer',
-            fontWeight: activeTab === 'settings' ? 'bold' : 'normal',
-            borderRadius: '4px 4px 0 0',
-            boxShadow: 'none',
-          }}
         >
           Settings
         </button>
       </nav>
 
-      <main style={{
-        backgroundColor: 'var(--bg-secondary)',
-        minHeight: 'calc(100vh - 150px)',
-        color: 'var(--text-primary)',
-      }}>
+      <main className="app-main">
         {activeTab === 'browse' && <CourseBrowser />}
         {activeTab === 'downloads' && <DownloadManager />}
         {activeTab === 'settings' && <Settings />}

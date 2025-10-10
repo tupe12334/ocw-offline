@@ -539,3 +539,83 @@ button {
 .cache-stat-value {
   font-weight: bold;
 }
+
+/* Download state styles */
+.download-state-container {
+  margin-top: 10px;
+  padding: 10px;
+  background-color: var(--bg-secondary);
+  border-radius: 4px;
+  border: 2px solid var(--border-color);
+}
+
+.download-state-active {
+  border-color: #4CAF50;
+}
+
+.download-state-paused {
+  background-color: #404040;
+  border-color: #FFA726;
+}
+
+.download-state-failed {
+  border-color: #F44336;
+}
+
+.download-status-text {
+  text-transform: capitalize;
+  font-weight: bold;
+}
+
+.download-status-active {
+  color: #4CAF50;
+}
+
+.download-status-paused {
+  color: #FFA726;
+}
+
+.download-status-failed {
+  color: #F44336;
+}
+
+.download-paused-info {
+  font-size: 0.9em;
+  margin-top: 5px;
+}
+
+.download-progress-info {
+  margin-top: 8px;
+  font-size: 0.9em;
+}
+
+/* Action button styles */
+.btn-pause {
+  background-color: #FFA726;
+  color: white;
+}
+
+.btn-stop {
+  background-color: #F44336;
+  color: white;
+}
+
+.btn-resume {
+  background-color: #4CAF50;
+  color: white;
+}
+
+.btn-stop-keep {
+  background-color: #757575;
+  color: white;
+}
+
+.btn-stop-delete {
+  background-color: #F44336;
+  color: white;
+}
+
+.course-link {
+  color: var(--link-color);
+  align-self: center;
+}
