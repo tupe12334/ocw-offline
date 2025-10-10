@@ -1,0 +1,14 @@
+{
+  "filePath": ".spec-workflow/specs/download-control/tasks.md",
+  "currentVersion": 1,
+  "snapshots": [
+    {
+      "version": 1,
+      "filename": "snapshot-001.json",
+      "timestamp": "2025-10-10T19:30:16.416Z",
+      "trigger": "initial",
+      "approvalId": "approval_1760124616365_s0x3oqp0j",
+      "approvalTitle": "Tasks: Download Pause/Stop/Resume Control"
+    }
+  ]
+}
