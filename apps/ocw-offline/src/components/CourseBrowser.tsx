@@ -406,7 +406,7 @@ export function CourseBrowser() {
 
               <div style={{ marginTop: '10px', display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
                 {/* Show pause/resume/stop buttons based on download state */}
-                {downloadState?.status === 'active' && (
+                {downloadState && downloadState.status === 'active' && (
                   <>
                     <button
                       onClick={() => handlePause(course.id)}
@@ -431,7 +431,7 @@ export function CourseBrowser() {
                   </>
                 )}
 
-                {downloadState?.status === 'paused' && (
+                {downloadState && downloadState.status === 'paused' && (
                   <>
                     <button
                       onClick={() => handleResume(course.id)}

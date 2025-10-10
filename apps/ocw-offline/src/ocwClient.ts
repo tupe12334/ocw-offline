@@ -34,7 +34,7 @@ export async function fetchCourses(): Promise<CourseInfo[]> {
         throw new Error(`API error: ${JSON.stringify(response.error)}`);
       }
 
-      if (!response.data?.results) {
+      if (!response.data || !response.data.results) {
         break;
       }
 
@@ -98,7 +98,7 @@ export async function searchCourses(query: string): Promise<CourseInfo[]> {
       throw new Error(`API error: ${JSON.stringify(response.error)}`);
     }
 
-    if (!response.data?.results) {
+    if (!response.data || !response.data.results) {
       return [];
     }
 
