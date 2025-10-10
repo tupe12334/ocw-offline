@@ -1,0 +1,14 @@
+{
+  "filePath": ".spec-workflow/steering/tech.md",
+  "currentVersion": 1,
+  "snapshots": [
+    {
+      "version": 1,
+      "filename": "snapshot-001.json",
+      "timestamp": "2025-10-10T04:40:48.232Z",
+      "trigger": "initial",
+      "approvalId": "approval_1760071248230_gbb67l1hi",
+      "approvalTitle": "Tech Document - Architecture & Technology Stack"
+    }
+  ]
+}
