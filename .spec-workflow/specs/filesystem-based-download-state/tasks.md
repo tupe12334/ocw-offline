@@ -126,7 +126,7 @@ Instructions:
 
 ## Task 2: Add Module Declaration and Tests
 
-**Status**: `[ ]`
+**Status**: `[x]`
 
 **Files**:
 - `apps/ocw-offline/src-tauri/src/lib.rs` (modify existing - add module declaration)
@@ -145,12 +145,12 @@ Declare the new `download_state` module in `lib.rs` and add comprehensive unit t
 7. Use `tempfile` crate for temporary test directories
 
 **Acceptance Criteria**:
-- [ ] Module is properly declared in `lib.rs`
-- [ ] At least 6 unit tests implemented
-- [ ] Tests cover success cases (files exist)
-- [ ] Tests cover failure cases (files missing, zero-byte files)
-- [ ] Tests use temporary directories (no hardcoded paths)
-- [ ] All tests pass with `cargo test`
+- [x] Module is properly declared in `lib.rs`
+- [x] At least 6 unit tests implemented (12 tests added)
+- [x] Tests cover success cases (files exist)
+- [x] Tests cover failure cases (files missing, zero-byte files)
+- [x] Tests use temporary directories (no hardcoded paths)
+- [x] All tests pass with `cargo test`
 
 **Priority**: P0 (Critical)
 

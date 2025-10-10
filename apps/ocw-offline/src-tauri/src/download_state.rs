@@ -486,4 +486,176 @@ mod tests {
         assert!(!file1.exists());
         assert!(!file2.exists());
     }
+
+    // ========================================================================
+    // Tests for Filesystem-Based Download State Detection
+    // ========================================================================
+
+    #[test]
+    fn test_is_course_downloaded_fs_exists() {
+        use std::fs;
+        use tempfile::TempDir;
+
+        let temp_dir = TempDir::new().unwrap();
+        let storage_path = temp_dir.path();
+        let courses_dir = storage_path.join("courses");
+        fs::create_dir_all(&courses_dir).unwrap();
+
+        let zip_path = courses_dir.join("6-001.zip");
+        fs::write(&zip_path, b"fake zip content").unwrap();
+
+        assert!(is_course_downloaded_fs(storage_path, "6-001"));
+    }
+
+    #[test]
+    fn test_is_course_downloaded_fs_missing() {
+        use tempfile::TempDir;
+
+        let temp_dir = TempDir::new().unwrap();
+        let storage_path = temp_dir.path();
+
+        assert!(!is_course_downloaded_fs(storage_path, "6-001"));
+    }
+
+    #[test]
+    fn test_is_course_downloaded_fs_zero_bytes() {
+        use std::fs;
+        use tempfile::TempDir;
+
+        let temp_dir = TempDir::new().unwrap();
+        let storage_path = temp_dir.path();
+        let courses_dir = storage_path.join("courses");
+        fs::create_dir_all(&courses_dir).unwrap();
+
+        let zip_path = courses_dir.join("6-001.zip");
+        fs::write(&zip_path, b"").unwrap();
+
+        assert!(!is_course_downloaded_fs(storage_path, "6-001"));
+    }
+
+    #[test]
+    fn test_is_course_downloaded_fs_directory_not_file() {
+        use std::fs;
+        use tempfile::TempDir;
+
+        let temp_dir = TempDir::new().unwrap();
+        let storage_path = temp_dir.path();
+        let courses_dir = storage_path.join("courses");
+        fs::create_dir_all(&courses_dir).unwrap();
+
+        // Create a directory with the same name as the expected zip file
+        let fake_zip_dir = courses_dir.join("6-001.zip");
+        fs::create_dir(&fake_zip_dir).unwrap();
+
+        assert!(!is_course_downloaded_fs(storage_path, "6-001"));
+    }
+
+    #[test]
+    fn test_is_video_downloaded_fs_exists() {
+        use std::fs;
+        use std::path::Path;
+        use tempfile::TempDir;
+
+        let temp_dir = TempDir::new().unwrap();
+        let video_path = temp_dir.path().join("lecture-01.mp4");
+        fs::write(&video_path, b"fake video content").unwrap();
+
+        assert!(is_video_downloaded_fs(Path::new(&video_path)));
+    }
+
+    #[test]
+    fn test_is_video_downloaded_fs_missing() {
+        use std::path::Path;
+        use tempfile::TempDir;
+
+        let temp_dir = TempDir::new().unwrap();
+        let video_path = temp_dir.path().join("lecture-01.mp4");
+
+        assert!(!is_video_downloaded_fs(Path::new(&video_path)));
+    }
+
+    #[test]
+    fn test_is_video_downloaded_fs_zero_bytes() {
+        use std::fs;
+        use std::path::Path;
+        use tempfile::TempDir;
+
+        let temp_dir = TempDir::new().unwrap();
+        let video_path = temp_dir.path().join("lecture-01.mp4");
+        fs::write(&video_path, b"").unwrap();
+
+        assert!(!is_video_downloaded_fs(Path::new(&video_path)));
+    }
+
+    #[test]
+    fn test_get_course_download_path_fs() {
+        use std::path::Path;
+        use tempfile::TempDir;
+
+        let temp_dir = TempDir::new().unwrap();
+        let storage_path = temp_dir.path();
+
+        let path = get_course_download_path_fs(storage_path, "6-001");
+
+        assert_eq!(
+            path,
+            storage_path.join("courses").join("6-001.zip")
+        );
+    }
+
+    #[test]
+    fn test_get_course_download_path_fs_with_special_chars() {
+        use std::path::Path;
+        use tempfile::TempDir;
+
+        let temp_dir = TempDir::new().unwrap();
+        let storage_path = temp_dir.path();
+
+        let path = get_course_download_path_fs(storage_path, "6-001-fall-2023");
+
+        assert_eq!(
+            path,
+            storage_path.join("courses").join("6-001-fall-2023.zip")
+        );
+    }
+
+    #[test]
+    fn test_get_download_completeness_fs_complete() {
+        use std::fs;
+        use tempfile::TempDir;
+
+        let temp_dir = TempDir::new().unwrap();
+        let zip_path = temp_dir.path().join("test-course.zip");
+        fs::write(&zip_path, b"fake zip content").unwrap();
+
+        let state = get_download_completeness_fs(&zip_path);
+
+        assert_eq!(state, DownloadCompletenessState::Complete);
+    }
+
+    #[test]
+    fn test_get_download_completeness_fs_none() {
+        use tempfile::TempDir;
+
+        let temp_dir = TempDir::new().unwrap();
+        let zip_path = temp_dir.path().join("test-course.zip");
+
+        let state = get_download_completeness_fs(&zip_path);
+
+        assert_eq!(state, DownloadCompletenessState::None);
+    }
+
+    #[test]
+    fn test_get_download_completeness_fs_zero_bytes() {
+        use std::fs;
+        use tempfile::TempDir;
+
+        let temp_dir = TempDir::new().unwrap();
+        let zip_path = temp_dir.path().join("test-course.zip");
+        fs::write(&zip_path, b"").unwrap();
+
+        let state = get_download_completeness_fs(&zip_path);
+
+        assert_eq!(state, DownloadCompletenessState::None);
+    }
 }
