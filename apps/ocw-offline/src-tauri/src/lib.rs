@@ -328,14 +328,6 @@ async fn get_course_videos(
     Ok(videos)
 }
 
-/// Check if yt-dlp is installed
-#[tauri::command]
-async fn check_yt_dlp_available() -> Result<bool, String> {
-    match video_downloader::VideoDownloadManager::check_yt_dlp_installed().await {
-        Ok(_) => Ok(true),
-        Err(_) => Ok(false),
-    }
-}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -361,7 +353,6 @@ pub fn run() {
             detect_course_videos,
             download_course_videos,
             get_course_videos,
-            check_yt_dlp_available,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -1,11 +1,8 @@
 use anyhow::Result;
 use futures::StreamExt;
-use regex::Regex;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
-use tokio::io::{AsyncBufReadExt, BufReader};
-use tokio::process::Command;
 use tokio::sync::mpsc;
 
 use crate::video_scraper::VideoInfo;
@@ -27,7 +24,6 @@ pub struct VideoDownloadProgress {
 pub enum VideoDownloadStatus {
     Queued,
     Downloading,
-    Converting,
     Completed,
     Failed(String),
 }
@@ -50,72 +46,7 @@ impl VideoDownloadManager {
         Self { storage_path }
     }
 
-    /// Check if yt-dlp is installed and accessible
-    pub async fn check_yt_dlp_installed() -> Result<PathBuf> {
-        // Try common executable names
-        let yt_dlp_names = if cfg!(windows) {
-            vec!["yt-dlp.exe", "yt-dlp"]
-        } else {
-            vec!["yt-dlp"]
-        };
-
-        // First check PATH
-        for name in &yt_dlp_names {
-            let check = Command::new(name)
-                .arg("--version")
-                .output()
-                .await;
-
-            if check.is_ok() {
-                return Ok(PathBuf::from(name));
-            }
-        }
-
-        // Check common installation paths
-        let common_paths = if cfg!(windows) {
-            vec![
-                PathBuf::from(std::env::var("USERPROFILE").unwrap_or_default())
-                    .join("AppData")
-                    .join("Local")
-                    .join("Programs")
-                    .join("yt-dlp")
-                    .join("yt-dlp.exe"),
-            ]
-        } else if cfg!(target_os = "macos") {
-            vec![
-                PathBuf::from("/usr/local/bin/yt-dlp"),
-                PathBuf::from("/opt/homebrew/bin/yt-dlp"),
-                PathBuf::from(std::env::var("HOME").unwrap_or_default())
-                    .join(".local")
-                    .join("bin")
-                    .join("yt-dlp"),
-            ]
-        } else {
-            vec![
-                PathBuf::from("/usr/local/bin/yt-dlp"),
-                PathBuf::from("/usr/bin/yt-dlp"),
-                PathBuf::from(std::env::var("HOME").unwrap_or_default())
-                    .join(".local")
-                    .join("bin")
-                    .join("yt-dlp"),
-            ]
-        };
-
-        for path in common_paths {
-            if path.exists() {
-                return Ok(path);
-            }
-        }
-
-        anyhow::bail!("yt-dlp not found. Please install it:\n\
-            - macOS: brew install yt-dlp\n\
-            - Linux: pip install yt-dlp or apt install yt-dlp\n\
-            - Windows: Download from github.com/yt-dlp/yt-dlp/releases\n\
-            \n\
-            Or install with pip: pip install yt-dlp")
-    }
-
-    /// Download single video with progress callback
+    /// Download single video with progress callback using rustube
     pub async fn download_video(
         &self,
         video_info: &VideoInfo,
@@ -124,8 +55,6 @@ impl VideoDownloadManager {
         current_video: usize,
         total_videos: usize,
     ) -> Result<VideoDownloadResult> {
-        let yt_dlp_path = Self::check_yt_dlp_installed().await?;
-
         // Sanitize filename
         let safe_title = sanitize_filename(&video_info.title);
         let filename = if let Some(num) = video_info.lecture_number {
@@ -155,7 +84,6 @@ impl VideoDownloadManager {
 
         loop {
             match self.download_video_attempt(
-                &yt_dlp_path,
                 video_info,
                 &output_path,
                 progress_tx.clone(),
@@ -186,7 +114,6 @@ impl VideoDownloadManager {
 
     async fn download_video_attempt(
         &self,
-        yt_dlp_path: &Path,
         video_info: &VideoInfo,
         output_path: &Path,
         progress_tx: mpsc::Sender<VideoDownloadProgress>,
@@ -205,67 +132,48 @@ impl VideoDownloadManager {
             status: VideoDownloadStatus::Queued,
         }).await.ok();
 
-        let output_template = output_path.to_string_lossy().to_string();
+        // 1. Fetch video metadata from YouTube using rustube
+        let video = rustube::Video::from_id(&video_info.youtube_id).await
+            .map_err(|e| anyhow::anyhow!("Failed to fetch video: {}", e))?;
 
-        let mut cmd = Command::new(yt_dlp_path);
-        cmd.args(&[
-            "-f", "bestvideo[ext=mp4][height<=1080]+bestaudio[ext=m4a]/best[ext=mp4]/best",
-            "-o", &output_template,
-            "--no-playlist",
-            "--progress",
-            "--newline",
-            "--no-warnings",
-            &video_info.youtube_url,
-        ]);
+        // 2. Select best quality MP4 stream (<= 1080p)
+        let streams = video.streams().await
+            .map_err(|e| anyhow::anyhow!("Failed to get streams: {}", e))?;
 
-        cmd.stdout(std::process::Stdio::piped());
-        cmd.stderr(std::process::Stdio::piped());
+        let stream = streams
+            .iter()
+            .filter(|s| s.includes_video_track && s.mime.contains("mp4"))
+            .filter(|s| s.height.unwrap_or(0) <= 1080)
+            .max_by_key(|s| s.height.unwrap_or(0))
+            .ok_or_else(|| anyhow::anyhow!("No suitable MP4 stream found (<= 1080p)"))?;
 
-        let mut child = cmd.spawn()?;
+        // Send downloading status
+        progress_tx.send(VideoDownloadProgress {
+            youtube_id: video_info.youtube_id.clone(),
+            title: video_info.title.clone(),
+            current_video,
+            total_videos,
+            downloaded_bytes: 0,
+            total_bytes: stream.content_length,
+            percentage: 0.0,
+            status: VideoDownloadStatus::Downloading,
+        }).await.ok();
 
-        // Parse stdout for progress
-        if let Some(stdout) = child.stdout.take() {
-            let reader = BufReader::new(stdout);
-            let mut lines = reader.lines();
-
-            let progress_tx_clone = progress_tx.clone();
-            let youtube_id = video_info.youtube_id.clone();
-            let title = video_info.title.clone();
-
-            tokio::spawn(async move {
-                while let Ok(Some(line)) = lines.next_line().await {
-                    if let Some(progress) = parse_progress_line(&line, &youtube_id, &title, current_video, total_videos) {
-                        progress_tx_clone.send(progress).await.ok();
-                    }
-                }
-            });
-        }
-
-        // Wait for process to complete with timeout (30 minutes)
-        let status = tokio::select! {
-            result = child.wait() => {
-                result?
+        // 3. Download content with timeout
+        let content = tokio::select! {
+            result = stream.download() => {
+                result.map_err(|e| anyhow::anyhow!("Download failed: {}", e))?
             }
             _ = tokio::time::sleep(Duration::from_secs(1800)) => {
-                child.kill().await?;
                 anyhow::bail!("Download timeout (30 minutes)")
             }
         };
 
-        if !status.success() {
-            // Clean up partial download
-            if output_path.exists() {
-                tokio::fs::remove_file(output_path).await.ok();
-            }
-            anyhow::bail!("yt-dlp exited with status: {}", status);
-        }
+        let file_size = content.len() as u64;
 
-        // Get file size
-        let file_size = if output_path.exists() {
-            tokio::fs::metadata(output_path).await?.len()
-        } else {
-            anyhow::bail!("Download succeeded but output file not found");
-        };
+        // 4. Save to file
+        tokio::fs::write(&output_path, &content).await
+            .map_err(|e| anyhow::anyhow!("Failed to write file: {}", e))?;
 
         // Send completed status
         progress_tx.send(VideoDownloadProgress {
@@ -344,79 +252,9 @@ fn sanitize_filename(title: &str) -> String {
         .collect()
 }
 
-/// Parse yt-dlp progress line
-/// Example: "[download]  45.2% of 156.78MiB at  2.34MiB/s ETA 00:32"
-fn parse_progress_line(
-    line: &str,
-    youtube_id: &str,
-    title: &str,
-    current_video: usize,
-    total_videos: usize,
-) -> Option<VideoDownloadProgress> {
-    if line.contains("[download]") {
-        // Parse percentage
-        let percentage_re = Regex::new(r"(\d+\.\d+)%").ok()?;
-        let percentage = percentage_re
-            .captures(line)
-            .and_then(|caps| caps.get(1))
-            .and_then(|m| m.as_str().parse::<f64>().ok())
-            .unwrap_or(0.0);
-
-        // Parse downloaded size
-        let size_re = Regex::new(r"(\d+\.\d+)([KMG]iB)").ok()?;
-        let (downloaded_bytes, total_bytes) = if let Some(caps) = size_re.captures(line) {
-            let value = caps.get(1)?.as_str().parse::<f64>().ok()?;
-            let unit = caps.get(2)?.as_str();
-
-            let multiplier = match unit {
-                "KiB" => 1024.0,
-                "MiB" => 1024.0 * 1024.0,
-                "GiB" => 1024.0 * 1024.0 * 1024.0,
-                _ => 1.0,
-            };
-
-            let bytes = (value * multiplier) as u64;
-
-            // Try to parse total size from "X of Y" pattern
-            let of_re = Regex::new(r"of\s+(\d+\.\d+)([KMG]iB)").ok()?;
-            let total = if let Some(total_caps) = of_re.captures(line) {
-                let total_value = total_caps.get(1)?.as_str().parse::<f64>().ok()?;
-                let total_unit = total_caps.get(2)?.as_str();
-                let total_multiplier = match total_unit {
-                    "KiB" => 1024.0,
-                    "MiB" => 1024.0 * 1024.0,
-                    "GiB" => 1024.0 * 1024.0 * 1024.0,
-                    _ => 1.0,
-                };
-                Some((total_value * total_multiplier) as u64)
-            } else {
-                None
-            };
-
-            (bytes, total)
-        } else {
-            (0, None)
-        };
-
-        let status = if line.contains("100%") {
-            VideoDownloadStatus::Completed
-        } else {
-            VideoDownloadStatus::Downloading
-        };
-
-        return Some(VideoDownloadProgress {
-            youtube_id: youtube_id.to_string(),
-            title: title.to_string(),
-            current_video,
-            total_videos,
-            downloaded_bytes,
-            total_bytes,
-            percentage,
-            status,
-        });
-    }
-
-    None
+/// Validate YouTube video ID (11 characters, alphanumeric + _ -)
+fn validate_youtube_id(id: &str) -> bool {
+    id.len() == 11 && id.chars().all(|c| c.is_alphanumeric() || c == '-' || c == '_')
 }
 
 #[cfg(test)]
@@ -442,34 +280,15 @@ mod tests {
     }
 
     #[test]
-    fn test_parse_progress_line() {
-        let line = "[download]  45.2% of 156.78MiB at  2.34MiB/s ETA 00:32";
-        let progress = parse_progress_line(line, "abc123", "Test Video", 1, 5);
+    fn test_video_id_validation() {
+        // Valid YouTube IDs (11 characters, alphanumeric + _ -)
+        assert!(validate_youtube_id("dQw4w9WgXcQ"));
+        assert!(validate_youtube_id("abc123XYZ_-"));
 
-        assert!(progress.is_some());
-        let p = progress.unwrap();
-        assert_eq!(p.percentage, 45.2);
-        assert!(matches!(p.status, VideoDownloadStatus::Downloading));
-        assert_eq!(p.current_video, 1);
-        assert_eq!(p.total_videos, 5);
-    }
-
-    #[test]
-    fn test_parse_progress_line_completed() {
-        let line = "[download] 100% of 156.78MiB in 02:05";
-        let progress = parse_progress_line(line, "abc123", "Test Video", 2, 5);
-
-        assert!(progress.is_some());
-        let p = progress.unwrap();
-        assert_eq!(p.percentage, 100.0);
-        assert!(matches!(p.status, VideoDownloadStatus::Completed));
-    }
-
-    #[tokio::test]
-    async fn test_check_yt_dlp_installed() {
-        // This test will pass or fail depending on whether yt-dlp is installed
-        let result = VideoDownloadManager::check_yt_dlp_installed().await;
-        // Just verify it doesn't panic
-        assert!(result.is_ok() || result.is_err());
+        // Invalid IDs
+        assert!(!validate_youtube_id("short"));  // Too short
+        assert!(!validate_youtube_id("toolongvideoid123"));  // Too long
+        assert!(!validate_youtube_id("invalid@id!"));  // Invalid chars
+        assert!(!validate_youtube_id(""));  // Empty
     }
 }
