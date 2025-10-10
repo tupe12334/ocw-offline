@@ -198,22 +198,47 @@ pub async fn cleanup_partial_files(state: &DownloadState) -> Result<()> {
 
 // ============================================================================
 // Filesystem-Based Download State Detection
+//
+// These functions implement the filesystem-as-source-of-truth approach for
+// determining download state. They replace the deprecated database-based
+// state tracking to eliminate synchronization bugs.
 // ============================================================================
 
-/// Check if course is downloaded by verifying ZIP file exists
+/// Check if a course is downloaded by verifying the ZIP file exists on disk
 ///
-/// This function determines download state from the filesystem itself,
-/// not from database flags. This eliminates state desynchronization issues.
+/// This is the primary function for determining course download state. It checks the filesystem
+/// directly rather than querying the database, ensuring the returned state always matches reality.
+///
+/// The function performs two checks:
+/// 1. File exists at the expected path: `{storage_path}/courses/{course_slug}.zip`
+/// 2. File has non-zero size (> 0 bytes) to detect incomplete/failed downloads
 ///
 /// # Arguments
-/// * `storage_path` - Root storage directory path
-/// * `course_slug` - Course slug identifier (e.g., "6-001-fall-2023")
+///
+/// * `storage_path` - Root storage directory path (e.g., `~/.ocw-offline`)
+/// * `course_slug` - Course slug identifier extracted from the URL (e.g., "6-001-fall-2023")
 ///
 /// # Returns
-/// `true` if course ZIP file exists and has size > 0, `false` otherwise
 ///
-/// # Note
-/// Returns `false` on filesystem errors (permissions, I/O) - safe default
+/// * `true` - Course ZIP file exists and has size > 0 bytes
+/// * `false` - File doesn't exist, has 0 bytes, or filesystem error occurred
+///
+/// # Error Handling
+///
+/// Returns `false` on any filesystem error (permissions, I/O) as a safe default.
+/// This ensures the UI never incorrectly shows content as "downloaded" when it isn't accessible.
+///
+/// # Examples
+///
+/// ```rust,ignore
+/// use std::path::Path;
+/// use crate::download_state::is_course_downloaded_fs;
+///
+/// let storage = Path::new("/home/user/.ocw-offline");
+/// if is_course_downloaded_fs(storage, "6-001-spring-2020") {
+///     println!("Course is downloaded!");
+/// }
+/// ```
 pub fn is_course_downloaded_fs(storage_path: &std::path::Path, course_slug: &str) -> bool {
     let zip_path = get_course_download_path_fs(storage_path, course_slug);
 
@@ -224,16 +249,36 @@ pub fn is_course_downloaded_fs(storage_path: &std::path::Path, course_slug: &str
     }
 }
 
-/// Check if video is downloaded by verifying file exists
+/// Check if a video is downloaded by verifying the file exists on disk
+///
+/// Used by the `get_course_videos` Tauri command to determine video download state.
+/// Unlike courses (which have a predictable path), videos have their paths stored
+/// in the database `file_path` field, so this function takes the full path.
 ///
 /// # Arguments
-/// * `file_path` - Full path to the video file
+///
+/// * `file_path` - Full absolute path to the video file (from database `file_path` field)
 ///
 /// # Returns
-/// `true` if video file exists and has size > 0, `false` otherwise
 ///
-/// # Note
-/// Returns `false` on filesystem errors (permissions, I/O) - safe default
+/// * `true` - Video file exists and has size > 0 bytes
+/// * `false` - File doesn't exist, has 0 bytes, or filesystem error occurred
+///
+/// # Error Handling
+///
+/// Returns `false` on any filesystem error (permissions, I/O) as a safe default.
+///
+/// # Examples
+///
+/// ```rust,ignore
+/// use std::path::Path;
+/// use crate::download_state::is_video_downloaded_fs;
+///
+/// let video_path = Path::new("/home/user/.ocw-offline/courses/6-001/videos/lecture-01.mp4");
+/// if is_video_downloaded_fs(video_path) {
+///     println!("Video is downloaded!");
+/// }
+/// ```
 pub fn is_video_downloaded_fs(file_path: &std::path::Path) -> bool {
     match file_path.metadata() {
         Ok(metadata) => metadata.is_file() && metadata.len() > 0,
@@ -241,14 +286,35 @@ pub fn is_video_downloaded_fs(file_path: &std::path::Path) -> bool {
     }
 }
 
-/// Get expected download path for a course
+/// Construct the expected filesystem path for a course ZIP file
+///
+/// This function builds the path where course ZIP files are stored following the
+/// application's storage convention: `{storage_path}/courses/{course_slug}.zip`
 ///
 /// # Arguments
-/// * `storage_path` - Root storage directory path
-/// * `course_slug` - Course slug identifier
+///
+/// * `storage_path` - Root storage directory path (e.g., `~/.ocw-offline`)
+/// * `course_slug` - Course slug identifier from URL (e.g., "6-001-spring-2020")
 ///
 /// # Returns
+///
 /// PathBuf pointing to `{storage_path}/courses/{course_slug}.zip`
+///
+/// # Note
+///
+/// This function only constructs the path; it does NOT check if the file exists.
+/// Use `is_course_downloaded_fs()` to check existence.
+///
+/// # Examples
+///
+/// ```rust,ignore
+/// use std::path::Path;
+/// use crate::download_state::get_course_download_path_fs;
+///
+/// let storage = Path::new("/home/user/.ocw-offline");
+/// let path = get_course_download_path_fs(storage, "6-001-fall-2023");
+/// // Returns: /home/user/.ocw-offline/courses/6-001-fall-2023.zip
+/// ```
 pub fn get_course_download_path_fs(storage_path: &std::path::Path, course_slug: &str) -> PathBuf {
     storage_path
         .join("courses")
@@ -256,23 +322,54 @@ pub fn get_course_download_path_fs(storage_path: &std::path::Path, course_slug: 
 }
 
 /// Download completeness state for filesystem-based detection
+///
+/// Represents the three possible states of a course download from the filesystem perspective.
+/// Currently, only `Complete` and `None` are used; `Partial` is reserved for future
+/// implementation of resumable downloads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DownloadCompletenessState {
-    /// Download is complete and verified
+    /// Download is complete - file exists and has size > 0
     Complete,
-    /// Download is partial (for future use)
+    /// Download is partial (reserved for future resumable download support)
     Partial,
-    /// Not downloaded
+    /// Not downloaded - file doesn't exist or has 0 bytes
     None,
 }
 
-/// Get download completeness state for a course
+/// Determine download completeness state for a course by checking the filesystem
+///
+/// This is a higher-level alternative to `is_course_downloaded_fs()` that returns an
+/// enum instead of a boolean, allowing for future partial download detection.
 ///
 /// # Arguments
-/// * `course_path` - Path to the course ZIP file
+///
+/// * `course_path` - Full path to the course ZIP file (from `get_course_download_path_fs()`)
 ///
 /// # Returns
-/// DownloadCompletenessState indicating completeness
+///
+/// * `DownloadCompletenessState::Complete` - File exists and has size > 0
+/// * `DownloadCompletenessState::None` - File doesn't exist, has 0 bytes, or error occurred
+///
+/// # Note
+///
+/// `DownloadCompletenessState::Partial` is not currently returned but may be used in
+/// future versions to support resumable downloads.
+///
+/// # Examples
+///
+/// ```rust,ignore
+/// use std::path::Path;
+/// use crate::download_state::{get_course_download_path_fs, get_download_completeness_fs, DownloadCompletenessState};
+///
+/// let storage = Path::new("/home/user/.ocw-offline");
+/// let course_path = get_course_download_path_fs(storage, "6-001-fall-2023");
+///
+/// match get_download_completeness_fs(&course_path) {
+///     DownloadCompletenessState::Complete => println!("Downloaded!"),
+///     DownloadCompletenessState::None => println!("Not downloaded"),
+///     DownloadCompletenessState::Partial => println!("Partially downloaded"),
+/// }
+/// ```
 pub fn get_download_completeness_fs(course_path: &std::path::Path) -> DownloadCompletenessState {
     match course_path.metadata() {
         Ok(metadata) if metadata.is_file() && metadata.len() > 0 => {
