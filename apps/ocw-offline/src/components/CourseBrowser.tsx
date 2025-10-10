@@ -92,7 +92,7 @@ export function CourseBrowser() {
     }
   };
 
-  const handleDownload = async (courseUrl: string, courseId: string) => {
+  const handleDownload = async (courseUrl: string, courseId: string, dbId: number) => {
     try {
       // Download course materials
       const result = await invoke<string>('download_course', { courseUrl });
@@ -103,14 +103,14 @@ export function CourseBrowser() {
 
       // If include videos is checked, download videos
       if (includeVideos) {
-        await handleDownloadVideos(courseUrl, courseId);
+        await handleDownloadVideos(courseUrl, courseId, dbId);
       }
     } catch (err) {
       alert(`Error: ${String(err)}`);
     }
   };
 
-  const handleDownloadVideos = async (courseUrl: string, courseId: string) => {
+  const handleDownloadVideos = async (courseUrl: string, courseId: string, dbId: number) => {
     const courseSlug = courseUrl.split('/').filter(Boolean).pop() || courseId;
 
     try {
@@ -119,7 +119,7 @@ export function CourseBrowser() {
       // First, detect and save video metadata
       const videos = await invoke<VideoInfo[]>('detect_course_videos', {
         courseUrl,
-        courseId: 1, // TODO: Get actual course DB ID
+        courseId: dbId,
       });
 
       if (videos.length === 0) {
@@ -132,7 +132,7 @@ export function CourseBrowser() {
 
       // Download videos
       const downloadResult = await invoke<string>('download_course_videos', {
-        courseId: 1, // TODO: Get actual course DB ID
+        courseId: dbId,
         courseSlug,
       });
 
@@ -307,9 +307,9 @@ export function CourseBrowser() {
           const isDownloadingVideos = downloadingVideos[course.course_id];
           const progress = videoProgress[course.course_id];
 
-          // Get download state (use courseId 1 for now - TODO: map course_id to DB id)
-          const downloadState = downloadStates[1]; // Temporary: using hardcoded ID
-          const isActionDisabled = actionInProgress[1]; // Temporary: using hardcoded ID
+          // Get download state using the database ID
+          const downloadState = downloadStates[course.id];
+          const isActionDisabled = actionInProgress[course.id];
 
           return (
             <div
@@ -409,7 +409,7 @@ export function CourseBrowser() {
                 {downloadState?.status === 'active' && (
                   <>
                     <button
-                      onClick={() => handlePause(1)} // TODO: use actual course DB ID
+                      onClick={() => handlePause(course.id)}
                       disabled={isActionDisabled}
                       style={{
                         backgroundColor: '#FFA726',
@@ -419,7 +419,7 @@ export function CourseBrowser() {
                       ⏸️ Pause
                     </button>
                     <button
-                      onClick={() => handleStop(1, false)} // TODO: use actual course DB ID
+                      onClick={() => handleStop(course.id, false)}
                       disabled={isActionDisabled}
                       style={{
                         backgroundColor: '#F44336',
@@ -434,7 +434,7 @@ export function CourseBrowser() {
                 {downloadState?.status === 'paused' && (
                   <>
                     <button
-                      onClick={() => handleResume(1)} // TODO: use actual course DB ID
+                      onClick={() => handleResume(course.id)}
                       disabled={isActionDisabled}
                       style={{
                         backgroundColor: '#4CAF50',
@@ -444,7 +444,7 @@ export function CourseBrowser() {
                       ▶️ Resume
                     </button>
                     <button
-                      onClick={() => handleStop(1, false)} // TODO: use actual course DB ID
+                      onClick={() => handleStop(course.id, false)}
                       disabled={isActionDisabled}
                       style={{
                         backgroundColor: '#757575',
@@ -454,7 +454,7 @@ export function CourseBrowser() {
                       ⏹️ Stop (Keep Files)
                     </button>
                     <button
-                      onClick={() => handleStop(1, true)} // TODO: use actual course DB ID
+                      onClick={() => handleStop(course.id, true)}
                       disabled={isActionDisabled}
                       style={{
                         backgroundColor: '#F44336',
@@ -469,7 +469,7 @@ export function CourseBrowser() {
                 {/* Show download button if no active download state */}
                 {(!downloadState || downloadState.status === 'completed' || downloadState.status === 'stopped' || downloadState.status === 'failed') && (
                   <button
-                    onClick={() => handleDownload(course.url, course.course_id)}
+                    onClick={() => handleDownload(course.url, course.course_id, course.id)}
                     disabled={isDownloadingVideos}
                   >
                     {isDownloadingVideos ? 'Downloading Videos...' : 'Download Course'}
