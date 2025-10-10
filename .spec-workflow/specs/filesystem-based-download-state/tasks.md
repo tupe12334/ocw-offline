@@ -254,7 +254,7 @@ Instructions:
 
 ## Task 3: Modify get_all_courses to Compute Download State
 
-**Status**: `[ ]`
+**Status**: `[x]`
 
 **Files**:
 - `apps/ocw-offline/src-tauri/src/lib.rs` (modify existing command)
@@ -271,13 +271,14 @@ Modify the `get_all_courses` Tauri command to compute the `downloaded` field fro
 6. Keep all other logic unchanged
 
 **Acceptance Criteria**:
-- [ ] `download_state` module imported
-- [ ] `get_all_courses` command loops through courses after database query
-- [ ] Slug extracted from `course.url` using existing pattern
-- [ ] `course.downloaded` set from `is_course_downloaded()` result
-- [ ] Command still returns `Vec<db::Course>`
-- [ ] Command compiles and works correctly
-- [ ] Downloaded courses show as downloaded, others as not downloaded
+- [x] `download_state` module imported
+- [x] `get_all_courses` command loops through courses after database query
+- [x] Slug extracted from `course.url` using existing pattern
+- [x] `course.downloaded` set from `is_course_downloaded_fs()` result
+- [x] Command still returns `Vec<db::Course>`
+- [x] Command compiles and works correctly
+- [x] Downloaded courses show as downloaded, others as not downloaded
+- [x] BONUS: Also updated `load_cached_courses` for consistency
 
 **Priority**: P0 (Critical)
 

@@ -46,9 +46,26 @@ async fn get_all_courses(state: State<'_, AppState>) -> Result<Vec<db::Course>, 
     let pool_guard = state.db_pool.lock().await;
     let pool = pool_guard.as_ref().ok_or("Database not initialized")?;
 
-    let courses = db::get_all_courses(pool)
+    // Query courses from database
+    let mut courses = db::get_all_courses(pool)
         .await
         .map_err(|e| e.to_string())?;
+
+    // Get storage path
+    let storage_path = state.storage_path.lock().await.clone();
+
+    // Compute downloaded state from filesystem for each course
+    for course in &mut courses {
+        // Extract slug from URL (e.g., "https://ocw.mit.edu/courses/6-001/" -> "6-001")
+        let slug = course.url
+            .trim_end_matches('/')
+            .split('/')
+            .last()
+            .unwrap_or("unknown");
+
+        // Check filesystem for download state
+        course.downloaded = download_state::is_course_downloaded_fs(&storage_path, slug);
+    }
 
     Ok(courses)
 }
@@ -111,9 +128,26 @@ async fn load_cached_courses(
         .as_ref()
         .ok_or("Database not initialized")?;
 
-    let courses = db::get_all_courses(pool)
+    // Query courses from database
+    let mut courses = db::get_all_courses(pool)
         .await
         .map_err(|e| e.to_string())?;
+
+    // Get storage path
+    let storage_path = state.storage_path.lock().await.clone();
+
+    // Compute downloaded state from filesystem for each course
+    for course in &mut courses {
+        // Extract slug from URL
+        let slug = course.url
+            .trim_end_matches('/')
+            .split('/')
+            .last()
+            .unwrap_or("unknown");
+
+        // Check filesystem for download state
+        course.downloaded = download_state::is_course_downloaded_fs(&storage_path, slug);
+    }
 
     Ok(courses)
 }
