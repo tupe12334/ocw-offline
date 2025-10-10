@@ -1,0 +1,14 @@
+{
+  "filePath": ".spec-workflow/specs/course-video-download/design.md",
+  "currentVersion": 1,
+  "snapshots": [
+    {
+      "version": 1,
+      "filename": "snapshot-001.json",
+      "timestamp": "2025-10-10T05:39:43.509Z",
+      "trigger": "initial",
+      "approvalId": "approval_1760074783505_fsiuwe04c",
+      "approvalTitle": "Design Document - Course Video Download"
+    }
+  ]
+}
