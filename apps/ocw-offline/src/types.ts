@@ -47,3 +47,29 @@ export interface CacheStatus {
   daysSinceSync: number;
   freshnessLevel: 'fresh' | 'stale' | 'very-stale';
 }
+
+// Video Download Types
+
+export interface VideoInfo {
+  youtube_id: string;
+  title: string;
+  youtube_url: string;
+  lecture_number: number | null;
+}
+
+export interface VideoDownloadProgress {
+  youtube_id: string;
+  title: string;
+  current_video: number;
+  total_videos: number;
+  downloaded_bytes: number;
+  total_bytes: number | null;
+  percentage: number;
+  status: VideoDownloadStatus;
+}
+
+export type VideoDownloadStatus =
+  | { type: 'Queued' }
+  | { type: 'Downloading' }
+  | { type: 'Completed' }
+  | { type: 'Failed'; data: string };

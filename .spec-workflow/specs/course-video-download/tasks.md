@@ -550,7 +550,7 @@ Instructions:
 
 ## Task 5: Add TypeScript Types for Video Data
 
-**Status**: `[ ]`
+**Status**: `[x]`
 
 **Files**:
 - `apps/ocw-offline/src/types.ts` (modify existing)
