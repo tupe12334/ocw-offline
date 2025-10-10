@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { CourseInfo } from '../types';
+import { fetchCourses as fetchCoursesFromSDK } from '../ocwClient';
 
 export function CourseBrowser() {
   const [courses, setCourses] = useState<CourseInfo[]>([]);
@@ -12,7 +13,7 @@ export function CourseBrowser() {
     setLoading(true);
     setError(null);
     try {
-      const result = await invoke<CourseInfo[]>('fetch_courses');
+      const result = await fetchCoursesFromSDK();
       setCourses(result);
     } catch (err) {
       setError(String(err));
