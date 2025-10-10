@@ -1,7 +1,8 @@
 {
   "permissions": {
     "allow": [
-      "Bash(cargo check:*)"
+      "Bash(cargo check:*)",
+      "mcp__ide__getDiagnostics"
     ],
     "deny": [],
     "ask": []
