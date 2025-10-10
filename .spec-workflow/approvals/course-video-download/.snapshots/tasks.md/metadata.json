@@ -1,0 +1,14 @@
+{
+  "filePath": ".spec-workflow/specs/course-video-download/tasks.md",
+  "currentVersion": 1,
+  "snapshots": [
+    {
+      "version": 1,
+      "filename": "snapshot-001.json",
+      "timestamp": "2025-10-10T05:45:00.562Z",
+      "trigger": "initial",
+      "approvalId": "approval_1760075100556_utsjcs4xm",
+      "approvalTitle": "Tasks Document - Course Video Download"
+    }
+  ]
+}
