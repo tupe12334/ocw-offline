@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { SyncMetadata, CacheStatus } from '../types';
+import { SyncMetadata } from '../types/SyncMetadata';
+import { CacheStatus } from '../types/CacheStatus';
 
 export function useCacheStatus() {
   const [status, setStatus] = useState<CacheStatus>({

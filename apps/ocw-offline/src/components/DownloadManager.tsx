@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { Course } from '../types';
+import { Course } from '../types/Course';
 
 export function DownloadManager() {
   const [downloads, setDownloads] = useState<Course[]>([]);

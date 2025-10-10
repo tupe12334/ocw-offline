@@ -1,9 +1,12 @@
 import { useState, useEffect } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { Course, VideoInfo, VideoDownloadProgress, DownloadState } from '../types';
+import { Course } from '../types/Course';
+import { VideoInfo } from '../types/VideoInfo';
+import { VideoDownloadProgress } from '../types/VideoDownloadProgress';
+import { DownloadState } from '../types/DownloadState';
 import { CacheIndicator } from './CacheIndicator';
 import { useCacheStatus } from '../hooks/useCacheStatus';
-import { fetchCourses as fetchCoursesFromSDK } from '../ocwClient';
+import { fetchCourses as fetchCoursesFromSDK } from '../ocw/fetchCourses';
 
 export function CourseBrowser() {
   const [courses, setCourses] = useState<Course[]>([]);
