@@ -378,7 +378,7 @@ Instructions:
 
 ## Task 4: Add Tauri Commands for Video Operations
 
-**Status**: `[-]`
+**Status**: `[x]`
 
 **Files**:
 - `apps/ocw-offline/src-tauri/src/lib.rs` (modify existing)

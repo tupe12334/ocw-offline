@@ -183,6 +183,160 @@ async fn check_and_auto_sync(
 
 // Removed: manual_sync_courses - Frontend handles fetching via ocw-sdk, then calls save_courses
 
+// VIDEO DOWNLOAD COMMANDS
+
+/// Detect videos in a course and save metadata to database
+#[tauri::command]
+async fn detect_course_videos(
+    state: State<'_, AppState>,
+    course_url: String,
+    course_id: i64,
+) -> Result<Vec<video_scraper::VideoInfo>, String> {
+    // Check if course has video gallery
+    let has_videos = video_scraper::has_video_gallery(&course_url)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    if !has_videos {
+        return Ok(vec![]);
+    }
+
+    // Extract video metadata
+    let videos = video_scraper::extract_course_videos(&course_url)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    // Save to database
+    let pool_guard = state.db_pool.lock().await;
+    let pool = pool_guard.as_ref().ok_or("Database not initialized")?;
+
+    db::insert_videos(pool, course_id, &videos)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    Ok(videos)
+}
+
+/// Download videos for a course with progress tracking
+#[tauri::command]
+async fn download_course_videos(
+    state: State<'_, AppState>,
+    course_id: i64,
+    course_slug: String,
+) -> Result<String, String> {
+    let storage_path = state.storage_path.lock().await.clone();
+    let video_dir = storage_path.join("courses").join(&course_slug).join("videos");
+
+    tokio::fs::create_dir_all(&video_dir)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    // Get videos from database
+    let pool_guard = state.db_pool.lock().await;
+    let pool = pool_guard.as_ref().ok_or("Database not initialized")?;
+
+    let course_videos = db::get_course_videos(pool, course_id)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    if course_videos.is_empty() {
+        return Ok("No videos found for this course".to_string());
+    }
+
+    // Convert to VideoInfo
+    let videos: Vec<video_scraper::VideoInfo> = course_videos
+        .iter()
+        .filter_map(|cv| {
+            // Parse YouTube ID from URL
+            let youtube_id = cv.url.split("v=").nth(1)?.split('&').next()?;
+            Some(video_scraper::VideoInfo {
+                youtube_id: youtube_id.to_string(),
+                title: cv.title.clone(),
+                youtube_url: cv.url.clone(),
+                lecture_number: None, // Parse from title if needed
+            })
+        })
+        .collect();
+
+    // Download videos
+    let manager = video_downloader::VideoDownloadManager::new(storage_path);
+    let (progress_tx, mut progress_rx) = tokio::sync::mpsc::channel::<video_downloader::VideoDownloadProgress>(100);
+
+    // Spawn progress listener (logs to console for now)
+    tokio::spawn(async move {
+        while let Some(progress) = progress_rx.recv().await {
+            eprintln!(
+                "Video {}/{}: {:.1}% - {}",
+                progress.current_video,
+                progress.total_videos,
+                progress.percentage,
+                progress.title
+            );
+        }
+    });
+
+    let results = manager
+        .download_videos_batch(videos, &video_dir, 2, progress_tx)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    // Update database with results
+    for result in &results {
+        if result.success {
+            if let (Some(ref path), Some(size)) = (&result.file_path, result.file_size) {
+                db::update_video_download_status(
+                    pool,
+                    course_id,
+                    &result.youtube_id,
+                    path,
+                    size,
+                )
+                .await
+                .map_err(|e| e.to_string())?;
+            }
+        } else if let Some(ref error) = result.error {
+            db::mark_video_failed(pool, course_id, &result.youtube_id, error)
+                .await
+                .ok(); // Don't fail entire operation
+        }
+    }
+
+    let success_count = results.iter().filter(|r| r.success).count();
+    let failed_count = results.len() - success_count;
+
+    Ok(format!(
+        "Downloaded {} of {} videos ({} failed)",
+        success_count,
+        results.len(),
+        failed_count
+    ))
+}
+
+/// Get video download status for a course
+#[tauri::command]
+async fn get_course_videos(
+    state: State<'_, AppState>,
+    course_id: i64,
+) -> Result<Vec<db::CourseContent>, String> {
+    let pool_guard = state.db_pool.lock().await;
+    let pool = pool_guard.as_ref().ok_or("Database not initialized")?;
+
+    let videos = db::get_course_videos(pool, course_id)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    Ok(videos)
+}
+
+/// Check if yt-dlp is installed
+#[tauri::command]
+async fn check_yt_dlp_available() -> Result<bool, String> {
+    match video_downloader::VideoDownloadManager::check_yt_dlp_installed().await {
+        Ok(_) => Ok(true),
+        Err(_) => Ok(false),
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
@@ -204,6 +358,10 @@ pub fn run() {
             save_courses,
             get_sync_metadata,
             check_and_auto_sync,
+            detect_course_videos,
+            download_course_videos,
+            get_course_videos,
+            check_yt_dlp_available,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
