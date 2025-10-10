@@ -9,42 +9,42 @@ This design implements persistent course catalog caching with automatic weekly r
 ### System Components
 
 ```
-┌─────────────────────────────────────────────────────────────┐
-│                        Frontend (React)                      │
-│  ┌──────────────────┐  ┌────────────────┐  ┌──────────────┐│
-│  │  CourseBrowser   │  │ CacheIndicator │  │RefreshButton ││
-│  │   Component      │  │   Component    │  │              ││
-│  └────────┬─────────┘  └───────┬────────┘  └──────┬───────┘│
-│           │                    │                    │        │
-└───────────┼────────────────────┼────────────────────┼────────┘
-            │                    │                    │
-            │         Tauri IPC Bridge                │
-            ▼                    ▼                    ▼
+┌──────────────────────────────────────────────────────────────┐
+│                       Frontend (React)                        │
+│  ┌──────────────────┐  ┌────────────────┐  ┌──────────────┐ │
+│  │  CourseBrowser   │  │ CacheIndicator │  │RefreshButton │ │
+│  │   Component      │  │   Component    │  │              │ │
+│  └────────┬─────────┘  └───────┬────────┘  └──────┬───────┘ │
+│           │                    │                    │         │
+│  ┌────────▼────────────────────▼────────────────────▼──────┐ │
+│  │               ocw-sdk (NPM Package)                      │ │
+│  │            fetchCourses() - Fetches from MIT API         │ │
+│  └──────────────────────────┬───────────────────────────────┘ │
+│                             │                                 │
+└─────────────────────────────┼─────────────────────────────────┘
+                              │
+                 Tauri IPC Bridge (JSON)
+                              │
+                              ▼
 ┌─────────────────────────────────────────────────────────────┐
 │                      Backend (Rust)                          │
 │  ┌──────────────────────────────────────────────────────┐   │
 │  │              Tauri Commands (lib.rs)                 │   │
-│  │  - load_cached_courses()                             │   │
-│  │  - save_courses()                                     │   │
-│  │  - get_sync_metadata()                               │   │
-│  │  - manual_sync_courses()                             │   │
-│  │  - check_and_auto_sync()                             │   │
+│  │  - load_cached_courses()        (reads from DB)      │   │
+│  │  - save_courses(courses)        (writes to DB)       │   │
+│  │  - get_sync_metadata()          (reads metadata)     │   │
+│  │  - check_and_auto_sync()        (checks staleness)   │   │
 │  └─────────────────────┬────────────────────────────────┘   │
 │                        │                                     │
 │  ┌─────────────────────▼────────────────────────────────┐   │
 │  │         Database Module (db.rs)                      │   │
-│  │  - upsert_courses()                                   │   │
-│  │  - get_all_courses_from_db()                          │   │
-│  │  - update_sync_metadata()                             │   │
-│  │  - get_sync_metadata()                                │   │
+│  │  - upsert_courses()          (INSERT ON CONFLICT)    │   │
+│  │  - get_all_courses()         (SELECT all courses)    │   │
+│  │  - update_sync_metadata()    (UPDATE metadata)       │   │
+│  │  - get_sync_metadata()       (SELECT metadata)       │   │
 │  └─────────────────────┬────────────────────────────────┘   │
 │                        │                                     │
-│  ┌─────────────────────▼────────────────────────────────┐   │
-│  │       API Fetcher (scraper.rs)                       │   │
-│  │  - fetch_course_catalog()                             │   │
-│  └──────────────────────────────────────────────────────┘   │
-│                                                              │
-└──────────────────────────────────────────────────────────────┘
+└────────────────────────┼─────────────────────────────────────┘
                          │
                          ▼
               ┌──────────────────────┐
@@ -53,6 +53,8 @@ This design implements persistent course catalog caching with automatic weekly r
               │  - sync_metadata     │
               └──────────────────────┘
 ```
+
+**Key Architecture Decision**: Frontend uses `ocw-sdk` NPM package to fetch courses from MIT OCW API. Backend is purely for database storage and retrieval - no API fetching logic in Rust.
 
 ## Database Design
 

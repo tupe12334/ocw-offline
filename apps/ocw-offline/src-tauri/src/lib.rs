@@ -1,6 +1,7 @@
 mod db;
 mod downloader;
-mod scraper;
+mod video_scraper;
+mod video_downloader;
 
 use anyhow::Result;
 use std::path::PathBuf;
@@ -30,14 +31,7 @@ async fn init_app(state: State<'_, AppState>) -> Result<String, String> {
     Ok("Database initialized successfully".to_string())
 }
 
-#[tauri::command]
-async fn fetch_courses(state: State<'_, AppState>) -> Result<Vec<scraper::CourseInfo>, String> {
-    let courses = scraper::fetch_course_catalog()
-        .await
-        .map_err(|e| e.to_string())?;
-
-    Ok(courses)
-}
+// Removed: fetch_courses - Frontend now uses ocw-sdk directly
 
 #[tauri::command]
 async fn get_all_courses(state: State<'_, AppState>) -> Result<Vec<db::Course>, String> {
@@ -67,8 +61,8 @@ async fn download_course(
         .last()
         .unwrap_or("unknown");
 
-    // Use the helper function to get download URL
-    let download_url = scraper::get_course_download_url(&course_url);
+    // Construct download URL
+    let download_url = format!("https://ocw.mit.edu/courses/{}/{}.zip", slug, slug);
 
     // Download the ZIP file
     let destination = courses_dir.join(format!("{}.zip", slug));
@@ -107,7 +101,7 @@ async fn load_cached_courses(
 #[tauri::command]
 async fn save_courses(
     state: State<'_, AppState>,
-    courses: Vec<scraper::CourseInfo>,
+    courses: Vec<db::CourseInfo>,
 ) -> Result<String, String> {
     let pool_guard = state.db_pool.lock().await;
     let pool = pool_guard
@@ -157,7 +151,7 @@ async fn get_sync_metadata(
 #[tauri::command]
 async fn check_and_auto_sync(
     state: State<'_, AppState>,
-) -> Result<String, String> {
+) -> Result<serde_json::Value, String> {
     let pool_guard = state.db_pool.lock().await;
     let pool = pool_guard
         .as_ref()
@@ -169,7 +163,7 @@ async fn check_and_auto_sync(
 
     let should_sync = match metadata {
         None => true,  // Never synced
-        Some(meta) => {
+        Some(ref meta) => {
             // Check if last sync > 7 days ago
             let last_sync = chrono::DateTime::parse_from_rfc3339(&meta.last_sync_timestamp)
                 .map_err(|e| e.to_string())?;
@@ -180,75 +174,14 @@ async fn check_and_auto_sync(
         }
     };
 
-    if should_sync {
-        // Spawn background sync task
-        let pool_clone = pool.clone();
-        tokio::spawn(async move {
-            if let Err(e) = perform_background_sync(&pool_clone).await {
-                eprintln!("Background sync failed: {}", e);
-            }
-        });
-
-        Ok("Background sync started".to_string())
-    } else {
-        Ok("Cache is fresh, no sync needed".to_string())
-    }
+    // Return status to frontend - frontend handles actual fetching
+    Ok(serde_json::json!({
+        "should_sync": should_sync,
+        "metadata": metadata
+    }))
 }
 
-async fn perform_background_sync(pool: &sqlx::SqlitePool) -> Result<()> {
-    // Update status to in_progress
-    db::update_sync_metadata(pool, "in_progress", 0, None).await?;
-
-    // Fetch courses
-    match scraper::fetch_course_catalog().await {
-        Ok(courses) => {
-            let count = db::upsert_courses(pool, &courses).await?;
-            db::update_sync_metadata(pool, "success", count as i64, None).await?;
-            Ok(())
-        }
-        Err(e) => {
-            db::update_sync_metadata(pool, "failed", 0, Some(&e.to_string())).await?;
-            Err(e)
-        }
-    }
-}
-
-#[tauri::command]
-async fn manual_sync_courses(
-    state: State<'_, AppState>
-) -> Result<String, String> {
-    let pool_guard = state.db_pool.lock().await;
-    let pool = pool_guard
-        .as_ref()
-        .ok_or("Database not initialized")?;
-
-    // Mark as in progress
-    db::update_sync_metadata(pool, "in_progress", 0, None)
-        .await
-        .map_err(|e| e.to_string())?;
-
-    // Fetch courses
-    let courses = scraper::fetch_course_catalog()
-        .await
-        .map_err(|e| {
-            let _ = futures::executor::block_on(
-                db::update_sync_metadata(pool, "failed", 0, Some(&e.to_string()))
-            );
-            e.to_string()
-        })?;
-
-    // Save courses
-    let count = db::upsert_courses(pool, &courses)
-        .await
-        .map_err(|e| e.to_string())?;
-
-    // Update metadata
-    db::update_sync_metadata(pool, "success", count as i64, None)
-        .await
-        .map_err(|e| e.to_string())?;
-
-    Ok(format!("Successfully synced {} courses", count))
-}
+// Removed: manual_sync_courses - Frontend handles fetching via ocw-sdk, then calls save_courses
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -264,7 +197,6 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             init_app,
-            fetch_courses,
             get_all_courses,
             download_course,
             get_storage_path,
@@ -272,7 +204,6 @@ pub fn run() {
             save_courses,
             get_sync_metadata,
             check_and_auto_sync,
-            manual_sync_courses,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

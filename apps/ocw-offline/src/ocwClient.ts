@@ -1,20 +1,19 @@
+import { OCWClient } from 'ocw-sdk';
 import { CourseInfo } from './types';
 
-const API_BASE_URL = 'https://open.mit.edu/api/v0';
-
-// Dynamic import of Tauri fetch to handle initialization
-async function getHttpFetch() {
-  try {
-    const { fetch: tauriFetch } = await import('@tauri-apps/plugin-http');
-    return tauriFetch;
-  } catch (error) {
-    console.error('Failed to load Tauri HTTP plugin, falling back to native fetch:', error);
-    return fetch;
-  }
-}
+// Create OCWClient instance with type assertion for dynamic methods
+const client = new OCWClient() as OCWClient & {
+  listCourses: (params?: {
+    audience?: string;
+    offered_by?: string;
+    offset?: number;
+    limit?: number;
+  }) => Promise<{ data?: any; error?: any }>;
+  getCourseById: (id: number) => Promise<{ data?: any; error?: any }>;
+};
 
 /**
- * Fetch all OCW courses using Tauri's HTTP plugin
+ * Fetch all OCW courses using ocw-sdk
  */
 export async function fetchCourses(): Promise<CourseInfo[]> {
   const allCourses: CourseInfo[] = [];
@@ -22,30 +21,25 @@ export async function fetchCourses(): Promise<CourseInfo[]> {
   const limit = 100;
 
   try {
-    const httpFetch = await getHttpFetch();
-
     while (true) {
-      const url = `${API_BASE_URL}/courses/?offered_by=OCW&offset=${offset}&limit=${limit}`;
+      console.log(`Fetching courses with offset: ${offset}`);
 
-      const response = await httpFetch(url, {
-        method: 'GET',
-        headers: {
-          'Content-Type': 'application/json',
-        },
+      const response = await client.listCourses({
+        offered_by: 'OCW',
+        offset,
+        limit,
       });
 
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
+      if (response.error) {
+        throw new Error(`API error: ${JSON.stringify(response.error)}`);
       }
 
-      const data = await response.json() as any;
-
-      if (!data?.results) {
+      if (!response.data?.results) {
         break;
       }
 
       // Map API response to CourseInfo
-      for (const course of data.results) {
+      for (const course of response.data.results) {
         allCourses.push({
           course_id: course.course_id || '',
           title: course.title || '',
@@ -60,19 +54,22 @@ export async function fetchCourses(): Promise<CourseInfo[]> {
         });
       }
 
+      console.log(`Fetched ${response.data.results.length} courses (total: ${allCourses.length})`);
+
       // Break if we've fetched all courses
-      if (data.count && allCourses.length >= data.count) {
+      if (response.data.count && allCourses.length >= response.data.count) {
         break;
       }
 
       // Also break if we received fewer results than requested
-      if (data.results.length < limit) {
+      if (response.data.results.length < limit) {
         break;
       }
 
       offset += limit;
     }
 
+    console.log(`Successfully fetched ${allCourses.length} total courses`);
     return allCourses;
   } catch (error) {
     console.error('Error fetching courses:', error);
@@ -85,27 +82,27 @@ export async function fetchCourses(): Promise<CourseInfo[]> {
  */
 export async function searchCourses(query: string): Promise<CourseInfo[]> {
   try {
-    const httpFetch = await getHttpFetch();
-    const url = `${API_BASE_URL}/courses/?q=${encodeURIComponent(query)}&offered_by=OCW&limit=100`;
-
-    const response = await httpFetch(url, {
-      method: 'GET',
-      headers: {
-        'Content-Type': 'application/json',
+    // Note: ocw-sdk doesn't have a search method in the convenience API,
+    // so we'll use the raw client to access the search endpoint
+    const response: any = await client.raw.GET('/api/v0/courses/', {
+      params: {
+        query: {
+          q: query,
+          offered_by: 'OCW',
+          limit: 100,
+        },
       },
     });
 
-    if (!response.ok) {
-      throw new Error(`HTTP error! status: ${response.status}`);
+    if (response.error) {
+      throw new Error(`API error: ${JSON.stringify(response.error)}`);
     }
 
-    const data = await response.json() as any;
-
-    if (!data?.results) {
+    if (!response.data?.results) {
       return [];
     }
 
-    return data.results.map((course: any) => ({
+    return response.data.results.map((course: any) => ({
       course_id: course.course_id || '',
       title: course.title || '',
       department: Array.isArray(course.department)
@@ -126,26 +123,22 @@ export async function searchCourses(query: string): Promise<CourseInfo[]> {
 /**
  * Get a course by ID
  */
-export async function getCourseById(id: string): Promise<CourseInfo | null> {
+export async function getCourseById(id: number): Promise<CourseInfo | null> {
   try {
-    const httpFetch = await getHttpFetch();
-    const url = `${API_BASE_URL}/courses/${id}/`;
+    const response = await client.getCourseById(id);
 
-    const response = await httpFetch(url, {
-      method: 'GET',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-    });
-
-    if (!response.ok) {
-      if (response.status === 404) {
+    if (response.error) {
+      if (response.error.toString().includes('404')) {
         return null;
       }
-      throw new Error(`HTTP error! status: ${response.status}`);
+      throw new Error(`API error: ${JSON.stringify(response.error)}`);
     }
 
-    const course = await response.json() as any;
+    if (!response.data) {
+      return null;
+    }
+
+    const course = response.data;
     return {
       course_id: course.course_id || '',
       title: course.title || '',

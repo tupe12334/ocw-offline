@@ -2860,6 +2860,7 @@ dependencies = [
  "anyhow",
  "chrono",
  "futures",
+ "regex",
  "reqwest",
  "scraper",
  "serde",

@@ -4,6 +4,17 @@ use sqlx::{FromRow, SqlitePool};
 use sqlx::sqlite::SqliteConnectOptions;
 use std::str::FromStr;
 
+// CourseInfo matches frontend TypeScript interface
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CourseInfo {
+    pub course_id: String,
+    pub title: String,
+    pub department: String,
+    pub level: String,
+    pub url: String,
+    pub description: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
 pub struct Course {
     pub id: i64,
@@ -204,7 +215,7 @@ pub async fn migrate_db_v2(pool: &SqlitePool) -> Result<()> {
 /// Upsert courses - insert new courses or update existing ones
 pub async fn upsert_courses(
     pool: &SqlitePool,
-    courses: &[crate::scraper::CourseInfo],
+    courses: &[CourseInfo],
 ) -> Result<usize> {
     let now = chrono::Utc::now().to_rfc3339();
     let mut count = 0;
@@ -284,6 +295,96 @@ pub async fn update_sync_metadata(
     Ok(())
 }
 
+// VIDEO DATABASE FUNCTIONS
+
+/// Insert video metadata into course_content table
+pub async fn insert_videos(
+    pool: &SqlitePool,
+    course_id: i64,
+    videos: &[crate::video_scraper::VideoInfo],
+) -> Result<()> {
+    for video in videos {
+        sqlx::query(
+            r#"
+            INSERT INTO course_content (
+                course_id, content_type, title, url, downloaded, file_path, size_bytes
+            )
+            VALUES (?, 'video', ?, ?, false, NULL, NULL)
+            "#,
+        )
+        .bind(course_id)
+        .bind(&video.title)
+        .bind(&video.youtube_url)
+        .execute(pool)
+        .await?;
+    }
+    Ok(())
+}
+
+/// Update video download status after successful download
+pub async fn update_video_download_status(
+    pool: &SqlitePool,
+    course_id: i64,
+    youtube_id: &str,
+    file_path: &std::path::Path,
+    file_size: u64,
+) -> Result<()> {
+    let youtube_url = format!("https://www.youtube.com/watch?v={}", youtube_id);
+
+    sqlx::query(
+        r#"
+        UPDATE course_content
+        SET downloaded = true,
+            file_path = ?,
+            size_bytes = ?
+        WHERE course_id = ? AND url = ? AND content_type = 'video'
+        "#,
+    )
+    .bind(file_path.to_str().unwrap())
+    .bind(file_size as i64)
+    .bind(course_id)
+    .bind(&youtube_url)
+    .execute(pool)
+    .await?;
+
+    Ok(())
+}
+
+/// Get all videos for a course
+pub async fn get_course_videos(
+    pool: &SqlitePool,
+    course_id: i64,
+) -> Result<Vec<CourseContent>> {
+    let videos = sqlx::query_as::<_, CourseContent>(
+        "SELECT * FROM course_content WHERE course_id = ? AND content_type = 'video'"
+    )
+    .bind(course_id)
+    .fetch_all(pool)
+    .await?;
+
+    Ok(videos)
+}
+
+/// Mark video as failed (logs error but doesn't update database)
+/// Note: The course_content table doesn't have an error column,
+/// so we just log the error. Could be extended later.
+pub async fn mark_video_failed(
+    _pool: &SqlitePool,
+    course_id: i64,
+    youtube_id: &str,
+    error: &str,
+) -> Result<()> {
+    eprintln!(
+        "Video download failed - course_id: {}, youtube_id: {}, error: {}",
+        course_id, youtube_id, error
+    );
+
+    // Optionally, we could set downloaded=false explicitly, but it's already false by default
+    // For now, just log the error
+
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -339,7 +440,7 @@ mod tests {
         let pool = setup_test_db().await;
 
         let courses = vec![
-            crate::scraper::CourseInfo {
+            CourseInfo {
                 course_id: "6.001".to_string(),
                 title: "Intro to CS".to_string(),
                 department: "EECS".to_string(),
@@ -392,7 +493,7 @@ mod tests {
         let pool = setup_test_db().await;
 
         let courses_v1 = vec![
-            crate::scraper::CourseInfo {
+            CourseInfo {
                 course_id: "6.001".to_string(),
                 title: "Intro to CS - Old Title".to_string(),
                 department: "EECS".to_string(),
@@ -407,7 +508,7 @@ mod tests {
 
         // Update with new data
         let courses_v2 = vec![
-            crate::scraper::CourseInfo {
+            CourseInfo {
                 course_id: "6.001".to_string(),
                 title: "Intro to CS - New Title".to_string(),
                 department: "EECS".to_string(),

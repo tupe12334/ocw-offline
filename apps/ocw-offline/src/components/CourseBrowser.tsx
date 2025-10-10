@@ -3,6 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { CourseInfo } from '../types';
 import { CacheIndicator } from './CacheIndicator';
 import { useCacheStatus } from '../hooks/useCacheStatus';
+import { fetchCourses as fetchCoursesFromSDK } from '../ocwClient';
 
 export function CourseBrowser() {
   const [courses, setCourses] = useState<CourseInfo[]>([]);
@@ -29,12 +30,12 @@ export function CourseBrowser() {
 
   const checkAutoSync = async () => {
     try {
-      await invoke('check_and_auto_sync');
-      // Refresh metadata after check
-      setTimeout(() => {
-        refetchMetadata();
-        loadCachedCourses();
-      }, 1000);
+      const result = await invoke<{ should_sync: boolean, metadata: any }>('check_and_auto_sync');
+
+      if (result.should_sync) {
+        // Auto-fetch in background (non-blocking)
+        setTimeout(() => handleManualRefresh(), 100);
+      }
     } catch (err) {
       console.error('Auto-sync check failed:', err);
     }
@@ -45,12 +46,20 @@ export function CourseBrowser() {
     setError(null);
 
     try {
-      const result = await invoke<string>('manual_sync_courses');
-      alert(result);
+      // Fetch courses using ocw-sdk
+      const fetchedCourses = await fetchCoursesFromSDK();
+
+      // Save to database
+      await invoke('save_courses', { courses: fetchedCourses });
+
+      // Reload from cache
       await loadCachedCourses();
       refetchMetadata();
+
+      alert(`Successfully synced ${fetchedCourses.length} courses`);
     } catch (err) {
       setError(String(err));
+      console.error('Manual refresh failed:', err);
     } finally {
       setLoading(false);
     }
