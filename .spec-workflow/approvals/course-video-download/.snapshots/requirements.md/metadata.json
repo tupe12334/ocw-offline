@@ -1,0 +1,14 @@
+{
+  "filePath": ".spec-workflow/specs/course-video-download/requirements.md",
+  "currentVersion": 1,
+  "snapshots": [
+    {
+      "version": 1,
+      "filename": "snapshot-001.json",
+      "timestamp": "2025-10-10T05:32:10.744Z",
+      "trigger": "initial",
+      "approvalId": "approval_1760074330735_vxl3d8cbe",
+      "approvalTitle": "Requirements Document - Course Video Download"
+    }
+  ]
+}
