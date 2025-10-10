@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import "./App.css";
 import { CourseBrowser } from "./components/CourseBrowser";
 import { DownloadManager } from "./components/DownloadManager";
@@ -10,6 +10,39 @@ type Tab = 'browse' | 'downloads' | 'settings';
 function App() {
   const [activeTab, setActiveTab] = useState<Tab>('browse');
   const { theme, toggleTheme } = useTheme();
+  const [isInitialized, setIsInitialized] = useState(false);
+  const [initError, setInitError] = useState<string | null>(null);
+
+  useEffect(() => {
+    async function initializeApp() {
+      try {
+        // Dynamically import Tauri API to ensure it's available
+        const { invoke } = await import('@tauri-apps/api/core');
+        await invoke('init_app');
+        setIsInitialized(true);
+      } catch (error) {
+        console.error('Failed to initialize app:', error);
+        setInitError(String(error));
+      }
+    }
+    initializeApp();
+  }, []);
+
+  if (initError) {
+    return (
+      <div style={{ padding: '20px', color: 'red' }}>
+        Failed to initialize database: {initError}. Please restart the app.
+      </div>
+    );
+  }
+
+  if (!isInitialized) {
+    return (
+      <div style={{ padding: '20px' }}>
+        Initializing...
+      </div>
+    );
+  }
 
   return (
     <div style={{

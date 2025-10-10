@@ -1,20 +1,54 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { CourseInfo } from '../types';
-import { fetchCourses as fetchCoursesFromSDK } from '../ocwClient';
+import { CacheIndicator } from './CacheIndicator';
+import { useCacheStatus } from '../hooks/useCacheStatus';
 
 export function CourseBrowser() {
   const [courses, setCourses] = useState<CourseInfo[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState({ level: '', department: '', search: '' });
+  const { refetch: refetchMetadata } = useCacheStatus();
 
-  const fetchCourses = async () => {
+  // Load cached courses on mount
+  useEffect(() => {
+    loadCachedCourses();
+    checkAutoSync();
+  }, []);
+
+  const loadCachedCourses = async () => {
+    try {
+      const cachedCourses = await invoke<CourseInfo[]>('load_cached_courses');
+      setCourses(cachedCourses);
+    } catch (err) {
+      console.error('Failed to load cached courses:', err);
+      // Not a critical error - user can still fetch fresh
+    }
+  };
+
+  const checkAutoSync = async () => {
+    try {
+      await invoke('check_and_auto_sync');
+      // Refresh metadata after check
+      setTimeout(() => {
+        refetchMetadata();
+        loadCachedCourses();
+      }, 1000);
+    } catch (err) {
+      console.error('Auto-sync check failed:', err);
+    }
+  };
+
+  const handleManualRefresh = async () => {
     setLoading(true);
     setError(null);
+
     try {
-      const result = await fetchCoursesFromSDK();
-      setCourses(result);
+      const result = await invoke<string>('manual_sync_courses');
+      alert(result);
+      await loadCachedCourses();
+      refetchMetadata();
     } catch (err) {
       setError(String(err));
     } finally {
@@ -44,9 +78,11 @@ export function CourseBrowser() {
     <div style={{ padding: '20px' }}>
       <h2>MIT OpenCourseWare - Course Browser</h2>
 
-      <div style={{ marginBottom: '20px' }}>
-        <button onClick={fetchCourses} disabled={loading}>
-          {loading ? 'Fetching...' : 'Fetch Courses from MIT OCW'}
+      <CacheIndicator />
+
+      <div style={{ marginBottom: '20px', marginTop: '20px' }}>
+        <button onClick={handleManualRefresh} disabled={loading}>
+          {loading ? 'Refreshing...' : '🔄 Refresh Courses'}
         </button>
       </div>
 
@@ -101,7 +137,7 @@ export function CourseBrowser() {
 
       <div style={{ display: 'grid', gap: '15px' }}>
         {filteredCourses.length === 0 && !loading && (
-          <p>No courses found. Click "Fetch Courses" to load from MIT OCW.</p>
+          <p>No courses found. Click "Refresh Courses" to load from MIT OCW.</p>
         )}
 
         {filteredCourses.map((course) => (

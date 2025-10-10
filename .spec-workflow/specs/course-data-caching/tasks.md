@@ -300,7 +300,7 @@ Instructions:
 
 ## Task 4: Create Frontend Types and Hooks
 
-**Status**: `[ ]`
+**Status**: `[x]`
 
 **Files**:
 - `apps/ocw-offline/src/types.ts`
@@ -404,7 +404,7 @@ Instructions:
 
 ## Task 5: Create Cache Indicator Component
 
-**Status**: `[ ]`
+**Status**: `[x]`
 
 **Files**:
 - `apps/ocw-offline/src/components/CacheIndicator.tsx` (new file)
@@ -497,7 +497,7 @@ Instructions:
 
 ## Task 6: Update CourseBrowser Component
 
-**Status**: `[ ]`
+**Status**: `[x]`
 
 **Files**:
 - `apps/ocw-offline/src/components/CourseBrowser.tsx`
@@ -616,7 +616,7 @@ Instructions:
 
 ## Task 7: Update App Initialization
 
-**Status**: `[ ]`
+**Status**: `[x]`
 
 **Files**:
 - `apps/ocw-offline/src/main.tsx`
@@ -718,7 +718,7 @@ Instructions:
 
 ## Task 8: Add Integration Tests
 
-**Status**: `[ ]`
+**Status**: `[x]`
 
 **Files**:
 - `apps/ocw-offline/src-tauri/src/db.rs` (add test module)

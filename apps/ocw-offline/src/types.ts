@@ -30,3 +30,20 @@ export interface CourseContent {
   downloaded: boolean;
   size_bytes: number | null;
 }
+
+export interface SyncMetadata {
+  id: number;
+  last_sync_timestamp: string;
+  sync_status: 'success' | 'failed' | 'in_progress';
+  total_courses: number;
+  error_message: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CacheStatus {
+  isStale: boolean;
+  lastSyncDate: Date | null;
+  daysSinceSync: number;
+  freshnessLevel: 'fresh' | 'stale' | 'very-stale';
+}

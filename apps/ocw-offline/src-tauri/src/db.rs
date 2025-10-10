@@ -1,6 +1,8 @@
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, SqlitePool};
+use sqlx::sqlite::SqliteConnectOptions;
+use std::str::FromStr;
 
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
 pub struct Course {
@@ -40,7 +42,11 @@ pub struct SyncMetadata {
 }
 
 pub async fn init_db(db_path: &str) -> Result<SqlitePool> {
-    let pool = SqlitePool::connect(&format!("sqlite://{}", db_path)).await?;
+    // Create connection options with create_if_missing enabled
+    let options = SqliteConnectOptions::from_str(&format!("sqlite://{}", db_path))?
+        .create_if_missing(true);
+
+    let pool = SqlitePool::connect_with(options).await?;
 
     sqlx::query(
         r#"
@@ -276,4 +282,148 @@ pub async fn update_sync_metadata(
     .await?;
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    async fn setup_test_db() -> SqlitePool {
+        let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+
+        // Create tables directly in memory
+        sqlx::query(
+            r#"
+            CREATE TABLE IF NOT EXISTS courses (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                course_id TEXT UNIQUE NOT NULL,
+                title TEXT NOT NULL,
+                department TEXT NOT NULL,
+                level TEXT NOT NULL,
+                url TEXT NOT NULL,
+                description TEXT,
+                downloaded BOOLEAN DEFAULT 0,
+                download_path TEXT,
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                last_synced_at TEXT DEFAULT CURRENT_TIMESTAMP
+            )
+            "#,
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        sqlx::query(
+            r#"
+            CREATE TABLE IF NOT EXISTS sync_metadata (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                last_sync_timestamp TEXT NOT NULL,
+                sync_status TEXT NOT NULL CHECK (sync_status IN ('success', 'failed', 'in_progress')),
+                total_courses INTEGER NOT NULL DEFAULT 0,
+                error_message TEXT,
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+            )
+            "#,
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        pool
+    }
+
+    #[tokio::test]
+    async fn test_upsert_courses_no_duplicates() {
+        let pool = setup_test_db().await;
+
+        let courses = vec![
+            crate::scraper::CourseInfo {
+                course_id: "6.001".to_string(),
+                title: "Intro to CS".to_string(),
+                department: "EECS".to_string(),
+                level: "Undergraduate".to_string(),
+                url: "https://ocw.mit.edu/courses/6-001".to_string(),
+                description: Some("Introduction to Computer Science".to_string()),
+            }
+        ];
+
+        // Insert once
+        let count1 = upsert_courses(&pool, &courses).await.unwrap();
+        assert_eq!(count1, 1);
+
+        // Insert same course again
+        let count2 = upsert_courses(&pool, &courses).await.unwrap();
+        assert_eq!(count2, 1);
+
+        // Verify only 1 course in DB
+        let all = get_all_courses(&pool).await.unwrap();
+        assert_eq!(all.len(), 1);
+        assert_eq!(all[0].course_id, "6.001");
+        assert_eq!(all[0].title, "Intro to CS");
+    }
+
+    #[tokio::test]
+    async fn test_sync_metadata_single_row() {
+        let pool = setup_test_db().await;
+
+        // First update
+        update_sync_metadata(&pool, "success", 100, None).await.unwrap();
+        let meta1 = get_sync_metadata(&pool).await.unwrap().unwrap();
+        assert_eq!(meta1.total_courses, 100);
+        assert_eq!(meta1.sync_status, "success");
+
+        // Second update - should replace, not insert
+        update_sync_metadata(&pool, "success", 200, None).await.unwrap();
+        let meta2 = get_sync_metadata(&pool).await.unwrap().unwrap();
+        assert_eq!(meta2.total_courses, 200);
+
+        // Should still be single row
+        let count: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM sync_metadata")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(count.0, 1);
+    }
+
+    #[tokio::test]
+    async fn test_upsert_updates_existing_course() {
+        let pool = setup_test_db().await;
+
+        let courses_v1 = vec![
+            crate::scraper::CourseInfo {
+                course_id: "6.001".to_string(),
+                title: "Intro to CS - Old Title".to_string(),
+                department: "EECS".to_string(),
+                level: "Undergraduate".to_string(),
+                url: "https://ocw.mit.edu/courses/6-001".to_string(),
+                description: Some("Old description".to_string()),
+            }
+        ];
+
+        // Insert first version
+        upsert_courses(&pool, &courses_v1).await.unwrap();
+
+        // Update with new data
+        let courses_v2 = vec![
+            crate::scraper::CourseInfo {
+                course_id: "6.001".to_string(),
+                title: "Intro to CS - New Title".to_string(),
+                department: "EECS".to_string(),
+                level: "Undergraduate".to_string(),
+                url: "https://ocw.mit.edu/courses/6-001-updated".to_string(),
+                description: Some("New description".to_string()),
+            }
+        ];
+
+        upsert_courses(&pool, &courses_v2).await.unwrap();
+
+        // Verify updated
+        let all = get_all_courses(&pool).await.unwrap();
+        assert_eq!(all.len(), 1);
+        assert_eq!(all[0].title, "Intro to CS - New Title");
+        assert_eq!(all[0].url, "https://ocw.mit.edu/courses/6-001-updated");
+        assert_eq!(all[0].description, Some("New description".to_string()));
+    }
 }
