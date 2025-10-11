@@ -649,6 +649,15 @@ button {
   color: white;
 }
 
+.btn-download-videos {
+  background-color: #9C27B0;
+  color: white;
+}
+
+.btn-download-videos:hover {
+  background-color: #7B1FA2;
+}
+
 .course-link {
   color: var(--link-color);
   align-self: center;
