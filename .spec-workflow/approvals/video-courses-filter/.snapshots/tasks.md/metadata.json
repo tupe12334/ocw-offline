@@ -1,0 +1,14 @@
+{
+  "filePath": ".spec-workflow/specs/video-courses-filter/tasks.md",
+  "currentVersion": 1,
+  "snapshots": [
+    {
+      "version": 1,
+      "filename": "snapshot-001.json",
+      "timestamp": "2025-10-11T04:22:45.259Z",
+      "trigger": "initial",
+      "approvalId": "approval_1760156565243_lr3ll1uzb",
+      "approvalTitle": "Tasks document for video-courses-filter"
+    }
+  ]
+}
