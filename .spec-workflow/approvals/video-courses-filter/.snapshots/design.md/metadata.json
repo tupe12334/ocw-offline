@@ -1,0 +1,14 @@
+{
+  "filePath": ".spec-workflow/specs/video-courses-filter/design.md",
+  "currentVersion": 1,
+  "snapshots": [
+    {
+      "version": 1,
+      "filename": "snapshot-001.json",
+      "timestamp": "2025-10-10T21:57:56.639Z",
+      "trigger": "initial",
+      "approvalId": "approval_1760133476635_3wovpwr0p",
+      "approvalTitle": "Design document for video-courses-filter"
+    }
+  ]
+}
