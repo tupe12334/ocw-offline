@@ -27,6 +27,7 @@ pub struct Course {
     pub downloaded: bool,
     pub download_path: Option<String>,
     pub created_at: String,
+    pub has_videos: Option<bool>, // NULL = unknown, TRUE = has videos, FALSE = no videos
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
@@ -133,6 +134,7 @@ pub async fn init_db(db_path: &str) -> Result<SqlitePool> {
 
     // Run migrations
     migrate_db_v3(&pool).await?;
+    migrate_db_v4(&pool).await?;
 
     Ok(pool)
 }
@@ -283,6 +285,30 @@ pub async fn migrate_db_v3(pool: &SqlitePool) -> Result<()> {
 
     // Create index for status queries
     sqlx::query("CREATE INDEX IF NOT EXISTS idx_download_state_status ON download_state(status)")
+        .execute(pool)
+        .await?;
+
+    Ok(())
+}
+
+/// Migration v4: Add video availability tracking
+///
+/// Adds the `has_videos` column to the courses table to track whether each course
+/// contains video lectures. This enables filtering courses by video availability.
+///
+/// Column semantics:
+/// - NULL: Video status unknown (not yet detected)
+/// - TRUE: Course has at least one video lecture
+/// - FALSE: Course has no videos (confirmed)
+pub async fn migrate_db_v4(pool: &SqlitePool) -> Result<()> {
+    // Add has_videos column to courses table (NULL = unknown, TRUE = has videos, FALSE = no videos)
+    sqlx::query("ALTER TABLE courses ADD COLUMN has_videos BOOLEAN NULL")
+        .execute(pool)
+        .await
+        .ok(); // Ignore if column already exists
+
+    // Create index for filtering performance
+    sqlx::query("CREATE INDEX IF NOT EXISTS idx_courses_has_videos ON courses(has_videos)")
         .execute(pool)
         .await?;
 
@@ -467,6 +493,43 @@ pub async fn mark_video_failed(
 
     // Optionally, we could set downloaded=false explicitly, but it's already false by default
     // For now, just log the error
+
+    Ok(())
+}
+
+// VIDEO COURSES FILTER FUNCTIONS
+
+/// Update has_videos field for a course
+///
+/// Sets the video availability status for a specific course. This is typically called
+/// after video detection to cache whether the course contains videos.
+///
+/// # Arguments
+/// * `pool` - Database connection pool
+/// * `course_id` - The database ID of the course
+/// * `has_videos` - True if course has videos, false otherwise
+///
+/// # Example
+/// ```ignore
+/// update_course_has_videos(&pool, 42, true).await?;
+/// ```
+pub async fn update_course_has_videos(
+    pool: &SqlitePool,
+    course_id: i64,
+    has_videos: bool,
+) -> Result<()> {
+    sqlx::query(
+        r#"
+        UPDATE courses
+        SET has_videos = ?,
+            updated_at = CURRENT_TIMESTAMP
+        WHERE id = ?
+        "#,
+    )
+    .bind(has_videos)
+    .bind(course_id)
+    .execute(pool)
+    .await?;
 
     Ok(())
 }
@@ -1075,5 +1138,83 @@ mod tests {
         let paused = get_paused_downloads(&pool).await.unwrap();
         assert_eq!(paused.len(), 1);
         assert_eq!(paused[0].course_id, "test-course"); // From setup
+    }
+
+    // HAS_VIDEOS TESTS
+
+    #[tokio::test]
+    async fn test_update_course_has_videos() {
+        let pool = setup_test_db().await;
+
+        // Run migration v4 to add has_videos column
+        migrate_db_v4(&pool).await.unwrap();
+
+        // Insert a course
+        let courses = vec![CourseInfo {
+            course_id: "6.006".to_string(),
+            title: "Introduction to Algorithms".to_string(),
+            department: "Electrical Engineering and Computer Science".to_string(),
+            level: "Undergraduate".to_string(),
+            url: "https://ocw.mit.edu/courses/6-006-introduction-to-algorithms-fall-2011/".to_string(),
+            description: Some("This course provides an introduction to algorithms.".to_string()),
+        }];
+        upsert_courses(&pool, &courses).await.unwrap();
+
+        // Get the course to get its ID
+        let all_courses = get_all_courses(&pool).await.unwrap();
+        assert_eq!(all_courses.len(), 1);
+        let course_id = all_courses[0].id;
+
+        // Initially, has_videos should be None (NULL)
+        assert_eq!(all_courses[0].has_videos, None);
+
+        // Update has_videos to true
+        update_course_has_videos(&pool, course_id, true).await.unwrap();
+
+        // Verify update
+        let updated_courses = get_all_courses(&pool).await.unwrap();
+        assert_eq!(updated_courses[0].has_videos, Some(true));
+
+        // Update has_videos to false
+        update_course_has_videos(&pool, course_id, false).await.unwrap();
+
+        // Verify update
+        let updated_courses = get_all_courses(&pool).await.unwrap();
+        assert_eq!(updated_courses[0].has_videos, Some(false));
+    }
+
+    #[tokio::test]
+    async fn test_migrate_db_v4_idempotency() {
+        let pool = setup_test_db().await;
+
+        // Run migration v4 first time
+        let result1 = migrate_db_v4(&pool).await;
+        assert!(result1.is_ok());
+
+        // Run migration v4 second time (should not error)
+        let result2 = migrate_db_v4(&pool).await;
+        assert!(result2.is_ok());
+
+        // Verify column exists by inserting a course and updating has_videos
+        let courses = vec![CourseInfo {
+            course_id: "test".to_string(),
+            title: "Test Course".to_string(),
+            department: "Test".to_string(),
+            level: "Undergraduate".to_string(),
+            url: "https://example.com".to_string(),
+            description: None,
+        }];
+        upsert_courses(&pool, &courses).await.unwrap();
+
+        let all_courses = get_all_courses(&pool).await.unwrap();
+        let course_id = all_courses[0].id;
+
+        // Should be able to update has_videos
+        let update_result = update_course_has_videos(&pool, course_id, true).await;
+        assert!(update_result.is_ok());
+
+        // Verify the value
+        let updated_courses = get_all_courses(&pool).await.unwrap();
+        assert_eq!(updated_courses[0].has_videos, Some(true));
     }
 }

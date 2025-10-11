@@ -367,6 +367,26 @@ async fn get_course_videos(
     Ok(videos)
 }
 
+/// Update a course's video availability status
+///
+/// Updates the `has_videos` field in the database after video detection.
+/// This caches the video availability information to avoid repeated API calls.
+#[tauri::command]
+async fn update_course_has_videos(
+    state: State<'_, AppState>,
+    course_id: i64,
+    has_videos: bool,
+) -> Result<String, String> {
+    let pool_guard = state.db_pool.lock().await;
+    let pool = pool_guard.as_ref().ok_or("Database not initialized")?;
+
+    db::update_course_has_videos(pool, course_id, has_videos)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    Ok(format!("Updated course {} video status to {}", course_id, has_videos))
+}
+
 // DOWNLOAD CONTROL COMMANDS
 
 /// Pause an active download
@@ -471,6 +491,7 @@ pub fn run() {
             detect_course_videos,
             download_course_videos,
             get_course_videos,
+            update_course_has_videos,
             pause_download,
             resume_download,
             stop_download,
@@ -751,5 +772,70 @@ mod tests {
 
         // Verify course shows as not downloaded (zero-byte file detection)
         assert!(!downloaded, "Course with zero-byte file should show as NOT downloaded");
+    }
+
+    #[tokio::test]
+    async fn test_video_filter_workflow() {
+        let (pool, _temp_dir) = setup_test_env().await;
+
+        // Step 1: Insert 3 courses
+        let courses = vec![
+            db::CourseInfo {
+                course_id: "6-001".to_string(),
+                title: "Course with Videos".to_string(),
+                department: "EECS".to_string(),
+                level: "Undergraduate".to_string(),
+                url: "https://ocw.mit.edu/courses/6-001/".to_string(),
+                description: None,
+            },
+            db::CourseInfo {
+                course_id: "6-002".to_string(),
+                title: "Course without Videos".to_string(),
+                department: "EECS".to_string(),
+                level: "Graduate".to_string(),
+                url: "https://ocw.mit.edu/courses/6-002/".to_string(),
+                description: None,
+            },
+            db::CourseInfo {
+                course_id: "6-003".to_string(),
+                title: "Course with Unknown Video Status".to_string(),
+                department: "EECS".to_string(),
+                level: "Undergraduate".to_string(),
+                url: "https://ocw.mit.edu/courses/6-003/".to_string(),
+                description: None,
+            },
+        ];
+        db::upsert_courses(&pool, &courses).await.unwrap();
+
+        // Get all courses to get their IDs
+        let all_courses = db::get_all_courses(&pool).await.unwrap();
+        assert_eq!(all_courses.len(), 3);
+
+        // Step 2: Update video status for courses
+        // Course 1: has videos (true)
+        db::update_course_has_videos(&pool, all_courses[0].id, true).await.unwrap();
+
+        // Course 2: no videos (false)
+        db::update_course_has_videos(&pool, all_courses[1].id, false).await.unwrap();
+
+        // Course 3: leave as NULL (unknown status)
+
+        // Step 3: Query all courses to verify updates
+        let all_courses_updated = db::get_all_courses(&pool).await.unwrap();
+        assert_eq!(all_courses_updated.len(), 3);
+        assert_eq!(all_courses_updated[0].has_videos, Some(true));
+        assert_eq!(all_courses_updated[1].has_videos, Some(false));
+        assert_eq!(all_courses_updated[2].has_videos, None);
+
+        // Step 4: Filter courses to only show those with videos (has_videos = true)
+        let courses_with_videos: Vec<_> = all_courses_updated
+            .into_iter()
+            .filter(|course| course.has_videos == Some(true))
+            .collect();
+
+        // Step 5: Assert only 1 course is returned (the one with has_videos = true)
+        assert_eq!(courses_with_videos.len(), 1);
+        assert_eq!(courses_with_videos[0].course_id, "6-001");
+        assert_eq!(courses_with_videos[0].title, "Course with Videos");
     }
 }
